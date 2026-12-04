@@ -13,7 +13,6 @@ export type ProbeNodeKey =
   | 'U2.D11'
   | 'LCD1.SDA'
   | 'LCD1.SCL'
-  | 'serial-divider'
   | 'node1'
   | 'node2'
   | 'LP1.−'
@@ -25,7 +24,6 @@ export interface SolvedCircuitPhysics {
   batterySagMv: number;
   busVbV: number;
   rail5vV: number;
-  divider3v3V: number;
   node1V: number;
   node2V: number;
   lamp1CurrentA: number;
@@ -123,7 +121,7 @@ function thermalFactor(amps: number, energized: boolean): number {
 
 /**
  * Solves steady-state node voltages and branch currents across the 11.1 V battery,
- * SW1, U1 LM2596 buck converter, relay coils/contacts, 12 V COB lamps, pots, and UART divider.
+ * SW1, U1 LM2596 buck converter, relay coils/contacts, 12 V COB lamps, pots, and UART TX.
  */
 export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCircuitPhysics {
   const powered = telemetry !== null;
@@ -139,11 +137,10 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
   const N_NODE1 = 3;
   const N_NODE2 = 4;
   const N_TX = 5;
-  const N_3V3 = 6;
-  const N_A0 = 7;
-  const N_A1 = 8;
+  const N_A0 = 6;
+  const N_A1 = 7;
 
-  const net = new MnaNetwork(9);
+  const net = new MnaNetwork(8);
 
   // 1. 3x18650 nominal 11.10 V battery with 0.22 ohm pack ESR
   net.source(N_BAT, 11.1, 0.22);
@@ -187,15 +184,13 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
   net.resistor(N_NODE1, -1, 54);
   net.resistor(N_NODE2, -1, 54);
 
-  // 5. Arduino D11 TX (HIGH logic drive when transmitting) -> 1k / 2k divider -> HC-05 RXD
+  // 5. Arduino D11 TX -> direct wire (no voltage divider) -> HC-05 RXD
   if (powered) {
     net.source(N_TX, 4.98, 25);
+    net.resistor(N_TX, -1, 100000); // HC-05 RXD input impedance
   } else {
     net.resistor(N_TX, -1, 1000);
   }
-  net.resistor(N_TX, N_3V3, 1000);
-  net.resistor(N_3V3, -1, 2000);
-  net.resistor(N_3V3, -1, 100000); // HC-05 RXD input impedance
 
   // 6. RV1 / RV2 potentiometers (10 k ohm wiper divider modeled as Thevenin leg)
   const b1 = telemetry?.b1 ?? 0;
@@ -218,7 +213,6 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
   const rail5vV = v[N_5V];
   const node1V = v[N_NODE1];
   const node2V = v[N_NODE2];
-  const divider3v3V = v[N_3V3];
 
   const lamp1CurrentA = node1V > 1 ? node1V / 54 : 0;
   const lamp2CurrentA = node2V > 1 ? node2V / 54 : 0;
@@ -244,7 +238,6 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
     'U2.D11': v[N_TX],
     'LCD1.SDA': powered ? rail5vV : 0,
     'LCD1.SCL': powered ? rail5vV : 0,
-    'serial-divider': divider3v3V,
     node1: node1V,
     node2: node2V,
     'LP1.−': 0,
@@ -257,7 +250,6 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
     batterySagMv,
     busVbV,
     rail5vV,
-    divider3v3V,
     node1V,
     node2V,
     lamp1CurrentA,
@@ -278,7 +270,7 @@ export function resolveProbeVoltage(physics: SolvedCircuitPhysics, id: string): 
     return { key, voltage: physics.nodes[key] };
   }
   const base = id.split('.')[0];
-  if (id === 'BT1.−' || id === 'U1.GND' || id === 'U2.GND' || id === 'R2.2' || id === 'HC-05.GND' || id === 'LP1.−' || id === 'LP2.−') {
+  if (id === 'BT1.−' || id === 'U1.GND' || id === 'U2.GND' || id === 'HC-05.GND' || id === 'LP1.−' || id === 'LP2.−') {
     return { key: 'GND', voltage: 0 };
   }
   switch (base) {
@@ -299,10 +291,8 @@ export function resolveProbeVoltage(physics: SolvedCircuitPhysics, id: string): 
       return { key: 'node2', voltage: physics.node2V };
     case 'K3':
       return { key: 'node1', voltage: Math.max(physics.node1V, physics.node2V) };
-    case 'R1':
-    case 'R2':
     case 'HC-05':
-      return { key: 'serial-divider', voltage: physics.divider3v3V };
+      return { key: 'U2.D11', voltage: physics.nodes['U2.D11'] };
     case 'LCD1':
       return { key: 'U1.OUT+', voltage: physics.rail5vV };
     default:

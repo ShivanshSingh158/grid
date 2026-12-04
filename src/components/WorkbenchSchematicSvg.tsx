@@ -207,12 +207,12 @@ export function WorkbenchSchematicSvg({
         highlighted={activeNet === 'gnd'}
       />
       <Wire
-        d={`M${pinGND} ${pBotY}V432H392V624 M76 268V282H20 M76 372V386H20 M47 470H20 M724 584V624 M808 578V624`}
+        d={`M${pinGND} ${pBotY}V432H392V624 M76 268V282H20 M76 372V386H20 M47 470H20 M808 578V624`}
         tone="gnd"
         net="gnd"
         highlighted={activeNet === 'gnd'}
       />
-      {[[1146, 356], [20, 182], [20, 282], [20, 386], [20, 470], [392, 624], [724, 624], [808, 624]].map(([cx, cy], i) => (
+      {[[1146, 356], [20, 182], [20, 282], [20, 386], [20, 470], [392, 624], [808, 624]].map(([cx, cy], i) => (
         <circle key={i} cx={cx} cy={cy} r="3.1" fill="var(--net-gnd)" />
       ))}
 
@@ -250,18 +250,13 @@ export function WorkbenchSchematicSvg({
       <path d={`M${pinD10 - 3.5} 204l7 7m0-7l-7 7`} stroke="var(--net-fault)" strokeWidth="1.4" />
       <text className="sch-sub" x={pinD10 - 6} y="210" textAnchor="end" style={{ fontSize: '9px' }}>D10 N/C</text>
 
-      {/* UART D11 TX routed cleanly left outside Uno x=414 down to R1 / R2 -> HC-05 RXD */}
+      {/* Direct UART D11 TX routed cleanly left outside Uno x=414 down to HC-05 RXD */}
       <Wire
-        d={`M${pinD11} ${pTopY}V214H414V514H608 M668 514H792`}
+        d={`M${pinD11} ${pTopY}V214H414V514H792`}
         tone={sigTone}
         net="uart"
         highlighted={activeNet === 'uart'}
       />
-      <Wire d="M724 514V534" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
-      <circle cx="724" cy="514" r="3.4" fill={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} />
-      <text className="sch-pin-label" x="724" y="502" textAnchor="middle">
-        {hasTelemetry ? `${physics.divider3v3V.toFixed(2)} V` : '3.3 V'}
-      </text>
 
       {/* ================= 5. LOAD & BACKUP POWER WIRING WITH CLEAR ISOLATED vs ACTIVE DIRECTION ================= */}
       <g style={branch1ThermalStroke ? { color: branch1ThermalStroke } : undefined}>
@@ -445,25 +440,6 @@ export function WorkbenchSchematicSvg({
         <circle cx={ux + 19} cy={uy + 14} r="13" fill="transparent" stroke={activeData?.id === 'U2.RST' ? 'var(--net-backup)' : 'transparent'} strokeWidth="2" />
       </g>
 
-      {/* R1 & R2 Real @wokwi/elements Resistors (Properly Centered on Traces) */}
-      <g className={`sch-interactive${activeData?.id === 'R1' ? ' is-active' : ''}`} data-component="R1" role="button" tabIndex={0} aria-label="R1 1k Ohm Resistor" {...hoverComp('R1')}>
-        <foreignObject x="608" y="508" width="60" height="14" style={{ pointerEvents: 'none' }}>
-          <div style={{ pointerEvents: 'none' }}>
-            <wokwi-resistor value="1000" />
-          </div>
-        </foreignObject>
-        <text x="638" y="502" textAnchor="middle" className="sch-pin-label">R1 · 1 kΩ</text>
-      </g>
-
-      <g className={`sch-interactive${activeData?.id === 'R2' ? ' is-active' : ''}`} data-component="R2" role="button" tabIndex={0} aria-label="R2 2k Ohm Resistor" {...hoverComp('R2')}>
-        <foreignObject x="694" y="534" width="60" height="60" style={{ pointerEvents: 'none' }}>
-          <div style={{ width: '60px', height: '60px', display: 'grid', placeItems: 'center', transform: 'rotate(90deg)', pointerEvents: 'none' }}>
-            <wokwi-resistor value="2000" />
-          </div>
-        </foreignObject>
-        <text x="742" y="568" className="sch-pin-label">R2 · 2 kΩ</text>
-      </g>
-
       {/* K1, K3, K2 — HW-307 Blue Songle Relay PCBs (Clean Internal Layout, No Overflow Badges) */}
       {([
         { id: 'K1', label: 'Board #1', top: 60, closed: k1Closed, isTie: false, sparkKey: sparkKeys[0] },
@@ -588,8 +564,8 @@ export function WorkbenchSchematicSvg({
         liveText={`MNA Pin: ${physics.nodes['U2.D5'].toFixed(2)} V (${k2Closed ? 'LOW ON' : 'HIGH OFF'}).`}
         plain="Active-LOW trigger wired from Arduino pin 5 to K2." onInspect={inspect} onLeave={scheduleLeave} />
       <Terminal id="U2.D11" x={pinD11} y={pTopY} netName="D11 TX" voltage={`${physics.nodes['U2.D11'].toFixed(2)} V`} tone={sigTone} netGroup="uart"
-        liveText={`MNA Pin: ${physics.nodes['U2.D11'].toFixed(2)} V UART TX.`}
-        plain="9600-baud serial output pin." onInspect={inspect} onLeave={scheduleLeave} />
+        liveText={`MNA Pin: ${physics.nodes['U2.D11'].toFixed(2)} V direct UART TX.`}
+        plain="Direct 9600-baud serial output pin wired to HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />
 
       <Terminal id="U2.A0" x={pinA0} y={pBotY} netName="Analog A0" voltage={`${physics.nodes['U2.A0'].toFixed(2)} V`} tone={sigTone} netGroup="rv1"
         liveText={`MNA Wiper: ${physics.nodes['U2.A0'].toFixed(2)} V (I1=${b1.toFixed(2)} A).`}
@@ -597,9 +573,6 @@ export function WorkbenchSchematicSvg({
       <Terminal id="U2.A1" x={pinA1} y={pBotY} netName="Analog A1" voltage={`${physics.nodes['U2.A1'].toFixed(2)} V`} tone={sigTone} netGroup="rv2"
         liveText={`MNA Wiper: ${physics.nodes['U2.A1'].toFixed(2)} V (I2=${b2.toFixed(2)} A).`}
         plain="RV2 analog sense pin on Arduino A1." onInspect={inspect} onLeave={scheduleLeave} />
-      <Terminal id="serial-divider" x={724} y={514} netName="3.3 V Divider" voltage={`${physics.divider3v3V.toFixed(2)} V`} tone={sigTone} netGroup="uart"
-        liveText={`MNA Divider: ${physics.divider3v3V.toFixed(2)} V safe RXD.`}
-        plain="1 kΩ / 2 kΩ voltage divider junction." onInspect={inspect} onLeave={scheduleLeave} />
 
       <Terminal id="node1" x={992} y={96} netName="Load Node 1" voltage={`${physics.node1V.toFixed(2)} V`} tone={load1AfterNodeTone} netGroup={backup === 1 ? 'tie' : 'load1'}
         liveText={`MNA Node 1: ${physics.node1V.toFixed(2)} V · ${(physics.lamp1CurrentA * 1000).toFixed(0)} mA COB`}

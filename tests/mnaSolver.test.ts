@@ -18,22 +18,22 @@ function sampleTelemetry(overrides: Partial<GridTelemetry> = {}): GridTelemetry 
   };
 }
 
-test('mna solver: standby leaves switched rails and divider de-energized while BT1 holds 11.1 V', () => {
+test('mna solver: standby leaves switched rails and UART de-energized while BT1 holds 11.1 V', () => {
   const res = solveMicrogridPhysics(null);
   assert.ok(Math.abs(res.batteryPackV - 11.1) < 0.01);
   assert.ok(res.busVbV < 0.01, `busVbV=${res.busVbV}`);
   assert.equal(res.rail5vV, 0);
-  assert.equal(res.divider3v3V, 0);
+  assert.equal(res.nodes['U2.D11'], 0);
   assert.equal(res.coilCurrentMa, 0);
   assert.equal(res.tieDirection, 'none');
 });
 
-test('mna solver: normal energized grid computes battery sag, 5V rail, 3.3V divider, and coil current', () => {
+test('mna solver: normal energized grid computes battery sag, 5V rail, D11 UART, and coil current', () => {
   const res = solveMicrogridPhysics(sampleTelemetry());
   assert.ok(res.batteryPackV < 11.1 && res.batteryPackV > 10.8, `battery=${res.batteryPackV}`);
   assert.ok(res.batterySagMv > 20);
   assert.ok(Math.abs(res.rail5vV - 5.0) < 0.08, `5V=${res.rail5vV}`);
-  assert.ok(Math.abs(res.divider3v3V - 3.29) < 0.08, `3.3V=${res.divider3v3V}`);
+  assert.ok(res.nodes['U2.D11'] > 4.8 && res.nodes['U2.D11'] <= 5.0, `D11=${res.nodes['U2.D11']}`);
   assert.ok(res.node1V > 10.7 && res.node2V > 10.7);
   assert.ok(res.coilCurrentMa > 130 && res.coilCurrentMa < 155, `coil=${res.coilCurrentMa}`);
   assert.ok(Math.abs(res.nodes['U2.A0'] - 1.02) < 0.05);
@@ -56,7 +56,7 @@ test('mna solver: single fault transfers real current across K3 tie bridge and w
 test('mna solver: resolveProbeVoltage resolves ground and branch nodes accurately', () => {
   const res = solveMicrogridPhysics(sampleTelemetry());
   assert.equal(resolveProbeVoltage(res, 'BT1.−').voltage, 0);
-  assert.equal(resolveProbeVoltage(res, 'R2.2').voltage, 0);
+  assert.equal(resolveProbeVoltage(res, 'HC-05.GND').voltage, 0);
   assert.ok(resolveProbeVoltage(res, 'LP1').voltage > 10.5);
-  assert.ok(Math.abs(resolveProbeVoltage(res, 'R1.2').voltage - res.divider3v3V) < 0.01);
+  assert.ok(Math.abs(resolveProbeVoltage(res, 'HC-05').voltage - res.nodes['U2.D11']) < 0.01);
 });
