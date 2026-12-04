@@ -7,7 +7,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {
-      output: { manualChunks: { react: ['react', 'react-dom/client'], charts: ['recharts'] } },
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom/client'],
+          charts: ['recharts'],
+          three: ['three', '@react-three/fiber', '@react-three/drei'],
+        },
+      },
     },
   },
 });

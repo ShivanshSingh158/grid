@@ -1,13 +1,17 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { describeCircuit, lcdLines } from '../services/monitor.ts';
+import { resolveProbeVoltage, solveMicrogridPhysics, thermalWireColor } from '../services/mnaSolver.ts';
 import { SplitSchematicSvg } from './SplitSchematicSvg.tsx';
+import { WorkbenchSchematicSvg } from './WorkbenchSchematicSvg.tsx';
 import type { Connection, GridTelemetry } from '../types/grid.ts';
+
+const Scene3DTwin = lazy(() => import('./Scene3DTwin.tsx'));
 
 export type NetTone = 'vb' | '5v' | 'signal' | 'backup' | 'fault' | 'gnd' | 'off';
 export type NetGroupId = 'vb' | '5v' | 'gnd' | 'rv1' | 'rv2' | 'i2c' | 'd2' | 'd4' | 'd5' | 'd6' | 'uart' | 'load1' | 'load2' | 'tie';
 export type LiveTone = 'ok' | 'warn' | 'bad' | 'tie' | 'neutral';
-type CircuitLayout = 'twin' | 'split';
+type CircuitLayout = 'twin' | 'split' | 'workbench' | 'three';
 
 export interface InspectorData {
   id: string;
@@ -469,9 +473,13 @@ export const CircuitStage = memo(function CircuitStage({
 }) {
   const [hovered, setHovered] = useState<InspectorData | null>(null);
   const [pinned, setPinned] = useState<InspectorData | null>(null);
+  const [probeMode, setProbeMode] = useState(false);
+  const [comRefId, setComRefId] = useState('GND');
   const [layout, setLayout] = useState<CircuitLayout>(() => {
     try {
-      return localStorage.getItem('microgrid-circuit-layout') === 'split' ? 'split' : 'twin';
+      const saved = localStorage.getItem('microgrid-circuit-layout');
+      if (saved === 'split' || saved === 'workbench' || saved === 'three' || saved === 'twin') return saved;
+      return 'twin';
     } catch {
       return 'twin';
     }
@@ -556,6 +564,10 @@ export const CircuitStage = memo(function CircuitStage({
   const [lcd1, lcd2] = lcdLines(telemetry);
 
   const hasTelemetry = Boolean(telemetry);
+  const physics = solveMicrogridPhysics(telemetry);
+  const branch1ThermalStroke = k1Closed ? thermalWireColor('', physics.branch1Thermal) : '';
+  const branch2ThermalStroke = k2Closed ? thermalWireColor('', physics.branch2Thermal) : '';
+
   const vbTone: NetTone = hasTelemetry ? 'vb' : 'off';
   const v5Tone: NetTone = hasTelemetry ? '5v' : 'off';
   const sigTone: NetTone = hasTelemetry ? 'signal' : 'off';
@@ -572,6 +584,10 @@ export const CircuitStage = memo(function CircuitStage({
       : getComponentInfo(activeData.id, telemetry, connection))
     : null;
   const activeMeta = getCutoutMeta(liveHudData?.id ?? 'board');
+  const vPlusProbe = resolveProbeVoltage(physics, liveHudData?.id ?? 'SW1.OUT');
+  const vComProbe = resolveProbeVoltage(physics, comRefId);
+  const probeDeltaV = vPlusProbe.voltage - vComProbe.voltage;
+
   const overviewStatus = !hasTelemetry
     ? 'Switch SW1 is open (Standby) — start Demo Mode or connect Bluetooth to energize.'
     : telemetry?.f1 && telemetry?.f2
@@ -604,17 +620,44 @@ export const CircuitStage = memo(function CircuitStage({
             >
               Power &amp; Control
             </button>
+            <button
+              type="button"
+              className="circuit-seg-btn"
+              aria-pressed={layout === 'workbench'}
+              onClick={() => selectLayout('workbench')}
+              title="Photorealistic Wokwi & PCB Workbench with live MNA physics"
+            >
+              Workbench
+            </button>
+            <button
+              type="button"
+              className="circuit-seg-btn"
+              aria-pressed={layout === 'three'}
+              onClick={() => selectLayout('three')}
+              title="Interactive Three.js 3D Digital Twin with X-Ray relay cutaway"
+            >
+              3D Twin
+            </button>
           </div>
         </div>
         <div className="schematic-head-right">
           <div className="schematic-legend" aria-label="Wire color key">
-            <span style={{ color: 'var(--net-vb)' }}><i />+VB 11.1V</span>
+            <span style={{ color: 'var(--net-vb)' }}><i />+VB</span>
             <span style={{ color: 'var(--net-5v)' }}><i />+5V</span>
-            <span style={{ color: 'var(--net-signal)' }}><i />Signal</span>
-            <span style={{ color: 'var(--net-backup)' }}><i />Backup</span>
-            <span style={{ color: 'var(--net-fault)' }}><i />Tripped</span>
+            <span style={{ color: 'var(--net-signal)' }}><i />Sig</span>
+            <span style={{ color: 'var(--net-backup)' }}><i />Bkup</span>
+            <span style={{ color: 'var(--net-fault)' }}><i />Trip</span>
             <span style={{ color: 'var(--net-gnd)' }}><i />GND</span>
           </div>
+          <button
+            type="button"
+            className={`probe-btn${probeMode ? ' is-active' : ''}`}
+            aria-pressed={probeMode}
+            onClick={() => setProbeMode((p) => !p)}
+            title="Toggle MNA Virtual Multimeter Probe"
+          >
+            {probeMode ? `Probe ${probeDeltaV.toFixed(2)}V` : 'Probe'}
+          </button>
           <button
             className="expand-btn"
             aria-pressed={expanded}
@@ -631,11 +674,41 @@ export const CircuitStage = memo(function CircuitStage({
           className="schematic-canvas-wrap"
           onClick={() => { setPinned(null); setHovered(null); }}
         >
-          {layout === 'split' ? (
+          {layout === 'three' ? (
+            <Suspense fallback={<div className="scene3d-loading">Loading 3D Digital Twin…</div>}>
+              <Scene3DTwin
+                telemetry={telemetry}
+                connection={connection}
+                physics={physics}
+                probeMode={probeMode}
+                activeData={activeData}
+                sparkKeys={sparkKeys}
+                hoverComp={hoverComp}
+                inspect={inspect}
+                scheduleLeave={scheduleLeave}
+              />
+            </Suspense>
+          ) : layout === 'workbench' ? (
+            <WorkbenchSchematicSvg
+              expanded={expanded}
+              telemetry={telemetry}
+              connection={connection}
+              physics={physics}
+              probeMode={probeMode}
+              activeData={activeData}
+              activeNet={activeNet}
+              sparkKeys={sparkKeys}
+              hoverComp={hoverComp}
+              inspect={inspect}
+              scheduleLeave={scheduleLeave}
+            />
+          ) : layout === 'split' ? (
             <SplitSchematicSvg
               expanded={expanded}
               telemetry={telemetry}
               connection={connection}
+              physics={physics}
+              probeMode={probeMode}
               activeData={activeData}
               activeNet={activeNet}
               sparkKeys={sparkKeys}
@@ -645,18 +718,19 @@ export const CircuitStage = memo(function CircuitStage({
             />
           ) : (
             <svg
-              className="circuit-svg"
+              className={`circuit-svg${probeMode ? ' is-probe-cursor' : ''}`}
               viewBox="0 0 1168 644"
               preserveAspectRatio={expanded ? 'xMinYMid meet' : 'xMidYMid meet'}
               role="group"
               aria-label="Interactive self-healing microgrid circuit schematic"
             >
-          {/* ================= 1. MAIN POWER BUSBAR (+VB 11.1 V — OFF PAST OPEN SW1 IN STANDBY) ================= */}
+          {/* ================= 1. MAIN POWER BUSBAR (+VB 11.1 V — STOPS PULSING INTO TRIPPED BREAKERS) ================= */}
           <Wire d="M128 72V40H168" tone="vb" net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
-          <Wire d="M228 40H896V176" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M228 40H648" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M648 40H896V176" tone={!hasTelemetry ? 'off' : k1Closed ? 'vb' : 'fault'} net="vb" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'vb'} />
           <Wire d="M334 40V72" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
           <Wire d="M522 40V148" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
-          <Wire d="M648 40V346H896V396" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M648 40V346H896V396" tone={!hasTelemetry ? 'off' : k2Closed ? 'vb' : 'fault'} net="vb" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'vb'} />
           <text className="sch-rail-tag net-vb" x="304" y="25" style={{ opacity: hasTelemetry ? 1 : 0.45 }}>
             +VB · 11.1 V ({hasTelemetry ? 'ENERGIZED BUS' : 'SWITCH OPEN — OFF'})
           </text>
@@ -735,10 +809,14 @@ export const CircuitStage = memo(function CircuitStage({
           <text className="sch-pin-label" x="754" y="534" textAnchor="middle" style={{ opacity: hasTelemetry ? 1 : 0.65 }}>3.3 V</text>
 
           {/* ================= 4. LOAD & BACKUP TIE PATHS ================= */}
-          <Wire d="M944 192H984" tone={load1Tone} net="load1" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'load1'} />
+          <g style={branch1ThermalStroke ? { color: branch1ThermalStroke } : undefined}>
+            <Wire d="M944 192H984" tone={load1Tone} net="load1" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'load1'} />
+          </g>
           <Wire d="M984 192H1032" tone={load1AfterNodeTone} net={backup === 1 ? 'tie' : 'load1'} flow={lp1Lit} current={backup === 1 ? b2 : b1} highlighted={activeNet === 'load1' || activeNet === 'tie'} />
 
-          <Wire d="M944 412H1008" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
+          <g style={branch2ThermalStroke ? { color: branch2ThermalStroke } : undefined}>
+            <Wire d="M944 412H1008" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
+          </g>
           <Wire d="M1008 412H1032" tone={load2AfterNodeTone} net={backup === 2 ? 'tie' : 'load2'} flow={lp2Lit} current={backup === 2 ? b1 : b2} highlighted={activeNet === 'load2' || activeNet === 'tie'} />
 
           <Wire
@@ -756,17 +834,17 @@ export const CircuitStage = memo(function CircuitStage({
           {k2Closed && <polygon points="962,407 972,412 962,417" fill="var(--net-vb)" />}
           {lp2Lit && <polygon points="1014,407 1024,412 1014,417" fill={backup === 2 ? 'var(--net-backup)' : 'var(--net-vb)'} />}
 
-          {/* Live Inline Branch Current Badges */}
+          {/* Live Inline Branch Current / Isolation Badges */}
           {hasTelemetry && (
             <g>
-              <rect x="954" y="152" width="52" height="18" rx="4" fill="var(--cad-box)" stroke={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
-              <text x="980" y="164.5" textAnchor="middle" fontFamily="var(--sans)" fontSize="10" fontWeight="700" fill={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
-                {k1Closed ? `${b1.toFixed(2)} A` : '0.00 A'}
+              <rect x="948" y="152" width="64" height="18" rx="4" fill="var(--cad-box)" stroke={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
+              <text x="980" y="164.5" textAnchor="middle" fontFamily="var(--sans)" fontSize="9.5" fontWeight="700" fill={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
+                {k1Closed ? `${b1.toFixed(2)} A` : 'OPEN · 0 A'}
               </text>
 
-              <rect x="954" y="372" width="52" height="18" rx="4" fill="var(--cad-box)" stroke={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
-              <text x="980" y="384.5" textAnchor="middle" fontFamily="var(--sans)" fontSize="10" fontWeight="700" fill={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
-                {k2Closed ? `${b2.toFixed(2)} A` : '0.00 A'}
+              <rect x="948" y="372" width="64" height="18" rx="4" fill="var(--cad-box)" stroke={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
+              <text x="980" y="384.5" textAnchor="middle" fontFamily="var(--sans)" fontSize="9.5" fontWeight="700" fill={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
+                {k2Closed ? `${b2.toFixed(2)} A` : 'OPEN · 0 A'}
               </text>
             </g>
           )}
@@ -860,16 +938,16 @@ export const CircuitStage = memo(function CircuitStage({
                 </text>
                 <text className="sch-pin-label" x="102" y={y + 72}>0–5 V → A{idx}</text>
 
-                <circle className="pot-dial" cx="242" cy={y + 51} r="18" />
-                <path d={`M ${242 + 18 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 26) * Math.PI / 180)} A 18 18 0 0 1 ${242 + 18 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 130) * Math.PI / 180)}`}
-                  fill="none" stroke="var(--net-fault)" strokeWidth="2.6" opacity={hasTelemetry ? 0.85 : 0.22} />
+                <circle className="pot-dial" cx="250" cy={y + 52} r="13" />
+                <path d={`M ${250 + 13 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 52 + 13 * Math.sin((-90 + 26) * Math.PI / 180)} A 13 13 0 0 1 ${250 + 13 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 52 + 13 * Math.sin((-90 + 130) * Math.PI / 180)}`}
+                  fill="none" stroke="var(--net-fault)" strokeWidth="2.1" opacity={hasTelemetry ? 0.85 : 0.22} />
                 <path
                   className="pot-needle"
-                  d={`M242 ${y + 51}v-13`}
-                  style={{ stroke: hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)' }}
-                  transform={`rotate(${angle} 242 ${y + 51})`}
+                  d={`M250 ${y + 52}v-8.5`}
+                  style={{ stroke: hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)', strokeWidth: 2 }}
+                  transform={`rotate(${angle} 250 ${y + 52})`}
                 />
-                <circle cx="242" cy={y + 51} r="2.8" fill={hasTelemetry ? 'var(--cad-ink)' : 'var(--cad-muted)'} />
+                <circle cx="250" cy={y + 52} r="2.2" fill={hasTelemetry ? 'var(--cad-ink)' : 'var(--cad-muted)'} />
               </g>
             );
           })}
@@ -883,23 +961,26 @@ export const CircuitStage = memo(function CircuitStage({
             <text className="sch-badge-text" x="266" y="406" textAnchor="end" fill={hasTelemetry ? 'var(--net-signal)' : 'var(--cad-muted)'}>0x27</text>
 
             <rect
-              x="102"
+              x="101"
               y="420"
-              width="144"
-              height="58"
-              rx="4"
-              fill={hasTelemetry ? '#0f2c75' : 'var(--cad-box-subtle)'}
-              stroke={hasTelemetry ? '#2563eb' : 'var(--cad-stroke)'}
-              strokeWidth="1.4"
+              width="146"
+              height="60"
+              rx="4.5"
+              fill={hasTelemetry ? '#0b2566' : 'var(--cad-box-subtle)'}
+              stroke={hasTelemetry ? '#3b82f6' : 'var(--cad-stroke)'}
+              strokeWidth="1.5"
             />
-            <text x="109" y="443" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
+            <rect x="104" y="423" width="140" height="54" rx="3" fill="none" stroke={hasTelemetry ? 'rgba(186, 230, 253, 0.22)' : 'transparent'} strokeWidth="0.9" />
+            <text x="110" y="444" fill={hasTelemetry ? '#e0f2fe' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
               {hasTelemetry ? lcd1.slice(0, 16) : 'LCD UNPOWERED'}
             </text>
-            <text x="109" y="463" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
+            <text x="110" y="464" fill={hasTelemetry ? '#e0f2fe' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
               {hasTelemetry ? lcd2.slice(0, 16) : 'SWITCH SW1 OFF'}
             </text>
             <text className="sch-pin-label" x="270" y="427" textAnchor="end" style={{ fontSize: '9px' }}>SDA</text>
             <text className="sch-pin-label" x="270" y="457" textAnchor="end" style={{ fontSize: '9px' }}>SCL</text>
+            <circle cx="97" cy="482" r="1.8" fill="var(--cad-muted)" opacity="0.55" />
+            <circle cx="270" cy="482" r="1.8" fill="var(--cad-muted)" opacity="0.55" />
           </g>
 
           {/* ================= 6. ARDUINO UNO (U2 — REAL HARDWARE CONTROLS + UNUSED PINS) ================= */}
@@ -1286,6 +1367,40 @@ export const CircuitStage = memo(function CircuitStage({
               <h3 className="hw-insp-heading">{liveHudData?.title ?? 'Microgrid Hardware Board'}</h3>
             </div>
 
+            {probeMode && (
+              <div className="dmm-card" aria-label="Virtual Multimeter MNA Readout">
+                <div className="dmm-head">
+                  <span>DIGITAL MULTIMETER · MNA SOLVER</span>
+                  <div className="dmm-actions">
+                    {liveHudData && (
+                      <button type="button" className="dmm-mini-btn" onClick={() => setComRefId(liveHudData.id)}>
+                        Set COM (−)
+                      </button>
+                    )}
+                    {comRefId !== 'GND' && (
+                      <button type="button" className="dmm-mini-btn" onClick={() => setComRefId('GND')}>
+                        COM → GND
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="dmm-screen">
+                  <strong className="dmm-reading">
+                    {probeDeltaV >= 0 ? `+${probeDeltaV.toFixed(2)}` : probeDeltaV.toFixed(2)} V DC
+                  </strong>
+                  <div className="dmm-probes">
+                    <span>V+ {vPlusProbe.key} ({vPlusProbe.voltage.toFixed(2)}V)</span>
+                    <span>COM {vComProbe.key} ({vComProbe.voltage.toFixed(2)}V)</span>
+                  </div>
+                </div>
+                <div className="dmm-metrics">
+                  <span>Coils: {physics.coilCurrentMa.toFixed(0)} mA</span>
+                  <span>Sag: -{physics.batterySagMv.toFixed(0)} mV</span>
+                  <span>Tie: {physics.tieCurrentA.toFixed(2)} A</span>
+                </div>
+              </div>
+            )}
+
             <div className="hw-photo-card">
               <div className="hw-photo-frame">
                 <img src={activeMeta.src} alt={activeMeta.caption} />
@@ -1319,7 +1434,32 @@ export const CircuitStage = memo(function CircuitStage({
           onPointerEnter={() => { hudHovered.current = true; window.clearTimeout(hideTimer.current); }}
           onPointerLeave={() => { hudHovered.current = false; scheduleLeave(); }}
         >
-          {!liveHudData ? (
+          {probeMode ? (
+            <>
+              <div className="inspector-hud-left">
+                <span className="inspector-id dmm-badge">DMM {probeDeltaV >= 0 ? `+${probeDeltaV.toFixed(2)}` : probeDeltaV.toFixed(2)} V</span>
+                <strong className="inspector-title">V+: {vPlusProbe.key} ({vPlusProbe.voltage.toFixed(2)} V) · COM: {vComProbe.key}</strong>
+                <span className="inspector-live tie">
+                  Pack {physics.batteryPackV.toFixed(2)} V (-{physics.batterySagMv.toFixed(0)} mV) · Coils {physics.coilCurrentMa.toFixed(0)} mA · 3.3V {physics.divider3v3V.toFixed(2)} V
+                </span>
+              </div>
+              <div className="inspector-hud-right">
+                {liveHudData && (
+                  <button type="button" className="inspector-close" onClick={() => setComRefId(liveHudData.id)}>
+                    Set COM
+                  </button>
+                )}
+                {comRefId !== 'GND' && (
+                  <button type="button" className="inspector-close" onClick={() => setComRefId('GND')}>
+                    GND Ref
+                  </button>
+                )}
+                <button type="button" className="inspector-close" onClick={() => setProbeMode(false)}>
+                  Exit Probe
+                </button>
+              </div>
+            </>
+          ) : !liveHudData ? (
             <span className="inspector-strip-hint">
               Hover any component or pin to inspect its live state · Click to pin · Click <strong>Expand Circuit (Z)</strong> for real hardware photos &amp; details
             </span>

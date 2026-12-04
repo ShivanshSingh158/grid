@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { describeCircuit, lcdLines } from '../services/monitor.ts';
+import { thermalWireColor, type SolvedCircuitPhysics } from '../services/mnaSolver.ts';
 import type { Connection, GridTelemetry } from '../types/grid.ts';
 import {
   GroundSymbol,
@@ -15,6 +16,8 @@ interface SplitSchematicProps {
   expanded: boolean;
   telemetry: GridTelemetry | null;
   connection: Connection;
+  physics: SolvedCircuitPhysics;
+  probeMode: boolean;
   activeData: InspectorData | null;
   activeNet?: NetGroupId;
   sparkKeys: [number, number];
@@ -33,6 +36,8 @@ export function SplitSchematicSvg({
   expanded,
   telemetry,
   connection,
+  physics,
+  probeMode,
   activeData,
   activeNet,
   sparkKeys,
@@ -52,6 +57,8 @@ export function SplitSchematicSvg({
   const [lcd1, lcd2] = lcdLines(telemetry);
 
   const hasTelemetry = Boolean(telemetry);
+  const branch1ThermalStroke = k1Closed ? thermalWireColor('', physics.branch1Thermal) : '';
+  const branch2ThermalStroke = k2Closed ? thermalWireColor('', physics.branch2Thermal) : '';
   const vbTone: NetTone = hasTelemetry ? 'vb' : 'off';
   const v5Tone: NetTone = hasTelemetry ? '5v' : 'off';
   const sigTone: NetTone = hasTelemetry ? 'signal' : 'off';
@@ -64,7 +71,7 @@ export function SplitSchematicSvg({
 
   return (
     <svg
-      className="circuit-svg"
+      className={`circuit-svg${probeMode ? ' is-probe-cursor' : ''}`}
       viewBox="0 0 1168 644"
       preserveAspectRatio={expanded ? 'xMinYMid meet' : 'xMidYMid meet'}
       role="group"
@@ -74,8 +81,25 @@ export function SplitSchematicSvg({
       <text className="sch-sub" x="28" y="16" style={{ fontWeight: 700, letterSpacing: '0.06em' }}>
         11.1 V POWER &amp; LAMP FEEDS
       </text>
-      <text className="sch-sub" x="1140" y="16" textAnchor="end">
-        Trip &gt; 3.00 A · 1.0 s · Nodes bridged by K3 Tie
+      <text
+        className="sch-sub"
+        x="1140"
+        y="16"
+        textAnchor="end"
+        style={{
+          fontWeight: 700,
+          fill: !hasTelemetry ? 'var(--cad-muted)' : telemetry?.f1 && telemetry?.f2 ? 'var(--net-fault)' : backup ? 'var(--net-backup)' : 'var(--net-5v)',
+        }}
+      >
+        {!hasTelemetry
+          ? 'STANDBY: SW1 OPEN — 0.00 A'
+          : telemetry?.f1 && telemetry?.f2
+            ? 'BLACKOUT: K1 & K2 TRIPPED — ALL LOADS 0.00 A'
+            : backup === 1
+              ? 'BACKUP PATH: +VB → K2 → Node 2 → K3 Tie → LP1 (K1 ISOLATED 0 A)'
+              : backup === 2
+                ? 'BACKUP PATH: +VB → K1 → Node 1 → K3 Tie → LP2 (K2 ISOLATED 0 A)'
+                : 'NORMAL FLOW: +VB → K1 → LP1 & K2 → LP2 (K3 OPEN)'}
       </text>
 
       <line x1="24" y1="354" x2="1144" y2="354" stroke="var(--cad-divider)" strokeWidth="1.2" strokeDasharray="4 4" />
@@ -86,12 +110,13 @@ export function SplitSchematicSvg({
         All +5 V flags share U1 OUT+ · All GND flags share common 0 V return
       </text>
 
-      {/* ================= 1. TOP +VB 11.1 V POWER BUSBAR ================= */}
+      {/* ================= 1. TOP +VB 11.1 V POWER BUSBAR (STOP PULSES INTO TRIPPED BREAKERS) ================= */}
       <Wire d="M68 78V50H140" tone="vb" net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
-      <Wire d="M208 50H1058V108" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+      <Wire d="M208 50H644" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+      <Wire d="M644 50H1058V108" tone={!hasTelemetry ? 'off' : k2Closed ? 'vb' : 'fault'} net="vb" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'vb'} />
       <Wire d="M280 50V88" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
       <Wire d="M396 50V382" tone={vbTone} net="vb" flow={hasTelemetry} current={1.4} highlighted={activeNet === 'vb'} />
-      <Wire d="M644 50V108" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+      <Wire d="M644 50V108" tone={!hasTelemetry ? 'off' : k1Closed ? 'vb' : 'fault'} net="vb" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'vb'} />
 
       {[[280, 50], [396, 50], [644, 50]].map(([cx, cy], i) => (
         <circle key={i} cx={cx} cy={cy} r="3.6" fill={hasTelemetry ? 'var(--net-vb)' : 'var(--net-off)'} />
@@ -102,10 +127,14 @@ export function SplitSchematicSvg({
       </text>
 
       {/* ================= 2. LOAD FEEDERS & HORIZONTAL K3 TIE BRIDGE ================= */}
-      <Wire d="M644 164V226" tone={load1Tone} net="load1" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'load1'} />
+      <g style={branch1ThermalStroke ? { color: branch1ThermalStroke } : undefined}>
+        <Wire d="M644 164V226" tone={load1Tone} net="load1" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'load1'} />
+      </g>
       <Wire d="M644 226V250" tone={load1AfterNodeTone} net={backup === 1 ? 'tie' : 'load1'} flow={lp1Lit} current={backup === 1 ? b2 : b1} highlighted={activeNet === 'load1' || activeNet === 'tie'} />
 
-      <Wire d="M1058 164V226" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
+      <g style={branch2ThermalStroke ? { color: branch2ThermalStroke } : undefined}>
+        <Wire d="M1058 164V226" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
+      </g>
       <Wire d="M1058 226V250" tone={load2AfterNodeTone} net={backup === 2 ? 'tie' : 'load2'} flow={lp2Lit} current={backup === 2 ? b1 : b2} highlighted={activeNet === 'load2' || activeNet === 'tie'} />
 
       <Wire
@@ -123,17 +152,17 @@ export function SplitSchematicSvg({
       {backup === 1 && <polygon points="730,221 720,226 730,231" fill="var(--net-backup)" />}
       {backup === 2 && <polygon points="956,221 966,226 956,231" fill="var(--net-backup)" />}
 
-      {/* Branch Current Readout Pills on Vertical Feeder Drops */}
+      {/* Branch Current Readout / Isolation Pills on Vertical Feeder Drops */}
       {hasTelemetry && (
         <g>
-          <rect x="656" y="178" width="54" height="19" rx="4" fill="var(--cad-box)" stroke={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
-          <text x="683" y="191" textAnchor="middle" fontFamily="var(--sans)" fontSize="10" fontWeight="700" fill={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
-            {k1Closed ? `${b1.toFixed(2)} A` : '0.00 A'}
+          <rect x="654" y="178" width="64" height="19" rx="4" fill="var(--cad-box)" stroke={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
+          <text x="686" y="191" textAnchor="middle" fontFamily="var(--sans)" fontSize="9.5" fontWeight="700" fill={k1Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
+            {k1Closed ? `${b1.toFixed(2)} A` : 'OPEN · 0 A'}
           </text>
 
-          <rect x="994" y="178" width="54" height="19" rx="4" fill="var(--cad-box)" stroke={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
-          <text x="1021" y="191" textAnchor="middle" fontFamily="var(--sans)" fontSize="10" fontWeight="700" fill={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
-            {k2Closed ? `${b2.toFixed(2)} A` : '0.00 A'}
+          <rect x="984" y="178" width="64" height="19" rx="4" fill="var(--cad-box)" stroke={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'} strokeWidth="1.2" />
+          <text x="1016" y="191" textAnchor="middle" fontFamily="var(--sans)" fontSize="9.5" fontWeight="700" fill={k2Closed ? 'var(--net-vb)' : 'var(--net-fault)'}>
+            {k2Closed ? `${b2.toFixed(2)} A` : 'OPEN · 0 A'}
           </text>
         </g>
       )}
@@ -396,11 +425,11 @@ export function SplitSchematicSvg({
             </text>
             <text className="sch-pin-label" x="85" y={y + 68}>0–5 V → A{idx}</text>
 
-            <circle className="pot-dial" cx="218" cy={y + 49} r="17" />
-            <path d={`M ${218 + 17 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 49 + 17 * Math.sin((-90 + 26) * Math.PI / 180)} A 17 17 0 0 1 ${218 + 17 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 49 + 17 * Math.sin((-90 + 130) * Math.PI / 180)}`}
-              fill="none" stroke="var(--net-fault)" strokeWidth="2.5" opacity={hasTelemetry ? 0.85 : 0.22} />
-            <path className="pot-needle" d={`M218 ${y + 49}v-12`} style={{ stroke: hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)' }} transform={`rotate(${angle} 218 ${y + 49})`} />
-            <circle cx="218" cy={y + 49} r="2.6" fill={hasTelemetry ? 'var(--cad-ink)' : 'var(--cad-muted)'} />
+            <circle className="pot-dial" cx="228" cy={y + 49} r="12.5" />
+            <path d={`M ${228 + 12.5 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 49 + 12.5 * Math.sin((-90 + 26) * Math.PI / 180)} A 12.5 12.5 0 0 1 ${228 + 12.5 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 49 + 12.5 * Math.sin((-90 + 130) * Math.PI / 180)}`}
+              fill="none" stroke="var(--net-fault)" strokeWidth="2.1" opacity={hasTelemetry ? 0.85 : 0.22} />
+            <path className="pot-needle" d={`M228 ${y + 49}v-8`} style={{ stroke: hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)', strokeWidth: 2 }} transform={`rotate(${angle} 228 ${y + 49})`} />
+            <circle cx="228" cy={y + 49} r="2.2" fill={hasTelemetry ? 'var(--cad-ink)' : 'var(--cad-muted)'} />
           </g>
         );
       })}
@@ -464,21 +493,24 @@ export function SplitSchematicSvg({
         <rect
           x="650"
           y="454"
-          width="140"
+          width="142"
           height="58"
-          rx="4"
-          fill={hasTelemetry ? '#0f2c75' : 'var(--cad-box-subtle)'}
-          stroke={hasTelemetry ? '#2563eb' : 'var(--cad-stroke)'}
-          strokeWidth="1.4"
+          rx="4.5"
+          fill={hasTelemetry ? '#0b2566' : 'var(--cad-box-subtle)'}
+          stroke={hasTelemetry ? '#3b82f6' : 'var(--cad-stroke)'}
+          strokeWidth="1.5"
         />
-        <text x="657" y="478" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10" fontWeight="600">
+        <rect x="653" y="457" width="136" height="52" rx="3" fill="none" stroke={hasTelemetry ? 'rgba(186, 230, 253, 0.22)' : 'transparent'} strokeWidth="0.9" />
+        <text x="658" y="478" fill={hasTelemetry ? '#e0f2fe' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10" fontWeight="600">
           {hasTelemetry ? lcd1.slice(0, 16) : 'LCD UNPOWERED'}
         </text>
-        <text x="657" y="498" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10" fontWeight="600">
+        <text x="658" y="498" fill={hasTelemetry ? '#e0f2fe' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10" fontWeight="600">
           {hasTelemetry ? lcd2.slice(0, 16) : 'SWITCH SW1 OFF'}
         </text>
         <text className="sch-pin-label" x="648" y="523" style={{ fontSize: '8.5px' }}>SDA / SCL</text>
         <text className="sch-pin-label" x="820" y="463" textAnchor="end" style={{ fontSize: '8.5px' }}>GND</text>
+        <circle cx="646" cy="521" r="1.6" fill="var(--cad-muted)" opacity="0.55" />
+        <circle cx="819" cy="521" r="1.6" fill="var(--cad-muted)" opacity="0.55" />
       </g>
 
       {/* R1 & R2 Voltage Divider */}
