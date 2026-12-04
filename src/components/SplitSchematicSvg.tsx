@@ -78,8 +78,8 @@ export function SplitSchematicSvg({
       aria-label="Split Power and Control self-healing microgrid circuit schematic"
     >
       {/* ================= SECTION HEADERS & DIVIDER RULE ================= */}
-      <text className="sch-sub" x="28" y="16" style={{ fontWeight: 700, letterSpacing: '0.06em' }}>
-        11.1 V POWER &amp; LAMP FEEDS
+      <text className="sch-sub" x="28" y="16" style={{ fontWeight: 600, letterSpacing: '0.02em' }}>
+        11.1 V power &amp; lamp feeds
       </text>
       <text
         className="sch-sub"
@@ -87,24 +87,24 @@ export function SplitSchematicSvg({
         y="16"
         textAnchor="end"
         style={{
-          fontWeight: 700,
+          fontWeight: 600,
           fill: !hasTelemetry ? 'var(--cad-muted)' : telemetry?.f1 && telemetry?.f2 ? 'var(--net-fault)' : backup ? 'var(--net-backup)' : 'var(--net-5v)',
         }}
       >
         {!hasTelemetry
-          ? 'STANDBY: SW1 OPEN — 0.00 A'
+          ? 'Standby: SW1 open — 0.00 A'
           : telemetry?.f1 && telemetry?.f2
-            ? 'BLACKOUT: K1 & K2 TRIPPED — ALL LOADS 0.00 A'
+            ? 'Dual fault: K1 & K2 tripped — all loads 0.00 A'
             : backup === 1
-              ? 'BACKUP PATH: +VB → K2 → Node 2 → K3 Tie → LP1 (K1 ISOLATED 0 A)'
+              ? 'Backup path: +VB → K2 → Node 2 → K3 Tie → LP1 (K1 isolated 0 A)'
               : backup === 2
-                ? 'BACKUP PATH: +VB → K1 → Node 1 → K3 Tie → LP2 (K2 ISOLATED 0 A)'
-                : 'NORMAL FLOW: +VB → K1 → LP1 & K2 → LP2 (K3 OPEN)'}
+                ? 'Backup path: +VB → K1 → Node 1 → K3 Tie → LP2 (K2 isolated 0 A)'
+                : 'Normal flow: +VB → K1 → LP1 & K2 → LP2 (K3 open)'}
       </text>
 
       <line x1="24" y1="354" x2="1144" y2="354" stroke="var(--cad-divider)" strokeWidth="1.2" strokeDasharray="4 4" />
-      <text className="sch-sub" x="28" y="370" style={{ fontWeight: 700, letterSpacing: '0.06em' }}>
-        CONTROL &amp; TELEMETRY · 5 V LOGIC
+      <text className="sch-sub" x="28" y="370" style={{ fontWeight: 600, letterSpacing: '0.02em' }}>
+        Control &amp; telemetry · 5 V logic
       </text>
       <text className="sch-sub" x="1140" y="370" textAnchor="end">
         All +5 V flags share U1 OUT+ · All GND flags share common 0 V return

@@ -62,12 +62,12 @@ function BranchMeter({ branch }: { branch: BranchIndex }) {
 export function GaugePanel() {
   const { connection } = useGrid();
   const modeLabel = connection.kind === 'demo'
-    ? 'SIMULATED AMPS'
+    ? 'Simulated amps'
     : connection.kind === 'connected'
-      ? 'LIVE AMPS'
+      ? 'Live amps'
       : connection.kind === 'replay'
-        ? 'REPLAY'
-        : 'STANDBY';
+        ? 'Replay'
+        : 'Standby';
 
   return (
     <section className="panel compact-panel" aria-labelledby="gauge-title">
@@ -118,7 +118,7 @@ export function SequencePanel() {
             className={`seq-step ${completed === index ? 'active' : completed > index ? 'complete' : ''}`}
             aria-current={completed === index ? 'step' : undefined}
           >
-            {index > 0 && <ArrowRight size={12} className="seq-arrow" aria-hidden="true" />}
+            {index > 0 && <ArrowRight size={12} strokeWidth={1.5} className="seq-arrow" aria-hidden="true" />}
             <span className="seq-num" aria-hidden="true">{completed > index ? '✓' : index + 1}</span>
             <div className="seq-copy">
               <strong>{label}</strong>

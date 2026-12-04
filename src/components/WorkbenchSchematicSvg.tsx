@@ -118,14 +118,14 @@ export function WorkbenchSchematicSvg({
   const pinA5 = ux + 255.5 * us; // 651.7
 
   const activeFlowLabel = !hasTelemetry
-    ? 'STANDBY: SW1 OPEN — 0.00 A FLOW'
+    ? 'Standby: SW1 open — 0.00 A flow'
     : telemetry?.f1 && telemetry?.f2
-      ? 'FAULT LATCHED: K1 & K2 OPEN — BOTH LOADS 0.00 A'
+      ? 'Fault latched: K1 & K2 open — both loads 0.00 A'
       : backup === 1
-        ? 'BACKUP FLOW: +VB → K2 → Node 2 → K3 Tie → LP1 (K1 ISOLATED 0 A)'
+        ? 'Backup flow: +VB → K2 → Node 2 → K3 Tie → LP1 (K1 isolated 0 A)'
         : backup === 2
-          ? 'BACKUP FLOW: +VB → K1 → Node 1 → K3 Tie → LP2 (K2 ISOLATED 0 A)'
-          : `ACTIVE FLOW: +VB → K1 (${(physics.lamp1CurrentA * 1000).toFixed(0)} mA) & K2 (${(physics.lamp2CurrentA * 1000).toFixed(0)} mA) · Sag -${physics.batterySagMv.toFixed(0)} mV`;
+          ? 'Backup flow: +VB → K1 → Node 1 → K3 Tie → LP2 (K2 isolated 0 A)'
+          : `Active flow: +VB → K1 (${(physics.lamp1CurrentA * 1000).toFixed(0)} mA) & K2 (${(physics.lamp2CurrentA * 1000).toFixed(0)} mA) · Sag -${physics.batterySagMv.toFixed(0)} mV`;
 
   return (
     <svg
@@ -166,8 +166,8 @@ export function WorkbenchSchematicSvg({
       </defs>
 
       {/* Top Workbench Banner & Active Path */}
-      <text className="sch-sub" x="24" y="16" style={{ fontWeight: 700, letterSpacing: '0.05em' }}>
-        REAL HARDWARE WORKBENCH · @wokwi/elements + MNA SOLVER
+      <text className="sch-sub" x="24" y="16" style={{ fontWeight: 600, letterSpacing: '0.02em' }}>
+        Real hardware workbench · @wokwi/elements + MNA solver
       </text>
       <text
         className="sch-sub"

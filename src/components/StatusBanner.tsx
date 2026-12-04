@@ -28,7 +28,7 @@ export function describeGridStatus(data: GridTelemetry, isDemo = false) {
       return {
         tone: 'healthy' as const,
         title: 'Grid normal',
-        detail: 'Both lamps have a primary feed. The backup tie is open.',
+        detail: 'Both lamps have a primary feed — backup tie open',
       };
   }
 }
@@ -42,10 +42,10 @@ export function StatusBanner() {
         tone: 'idle' as const,
         title: awaiting ? 'Awaiting data' : 'Standby',
         detail: awaiting
-          ? 'Connected — turn a potentiometer or wait for the next telemetry frame.'
+          ? 'Connected — turn a potentiometer or wait for the next frame'
           : serialSupported
-            ? 'Click Connect Bluetooth for live hardware, or Demo Mode to simulate faults.'
-            : 'Click Demo Mode to simulate live hardware, or use Chrome/Edge over HTTPS for Bluetooth.',
+            ? 'Connect Bluetooth for live hardware, or start Demo Mode'
+            : 'Start Demo Mode to simulate faults, or open in Chrome/Edge over HTTPS',
       };
 
   const Icon = info.tone === 'healthy'
@@ -58,7 +58,7 @@ export function StatusBanner() {
 
   return (
     <section className={`status-strip ${info.tone}`} aria-live="polite" aria-label="Grid protection status">
-      <Icon size={15} className="status-icon" aria-hidden="true" />
+      <Icon size={15} strokeWidth={1.5} className="status-icon" aria-hidden="true" />
       <span className="status-strip-title">{info.title}</span>
       <span className="status-strip-detail">{info.detail}</span>
     </section>

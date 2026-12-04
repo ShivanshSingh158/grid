@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { X } from 'lucide-react';
 import { describeCircuit, lcdLines } from '../services/monitor.ts';
 import { resolveProbeVoltage, solveMicrogridPhysics, thermalWireColor } from '../services/mnaSolver.ts';
 import { SplitSchematicSvg } from './SplitSchematicSvg.tsx';
@@ -173,7 +174,7 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
       return {
         id: 'RV1',
         title: 'Branch 1 Load Dial (Potentiometer)',
-        live: b1 === undefined ? 'Waiting for Branch 1 reading.' : `Set to ${b1.toFixed(2)} A ${over ? '— ABOVE 3.00 A limit!' : '— safe (≤ 3.00 A).'}`,
+        live: b1 === undefined ? 'Waiting for Branch 1 reading.' : `Set to ${b1.toFixed(2)} A ${over ? '— exceeds 3.00 A limit' : '— within 3.00 A limit'}`,
         liveTone: b1 === undefined ? 'neutral' : over ? 'bad' : b1 >= 2.4 ? 'warn' : 'ok',
         plain: 'Simulates how much electrical current Branch 1 is drawing (0 to 5 A).',
         spec: '10 kΩ · 0–5 V wiper -> Arduino A0',
@@ -186,7 +187,7 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
       return {
         id: 'RV2',
         title: 'Branch 2 Load Dial (Potentiometer)',
-        live: b2 === undefined ? 'Waiting for Branch 2 reading.' : `Set to ${b2.toFixed(2)} A ${over ? '— ABOVE 3.00 A limit!' : '— safe (≤ 3.00 A).'}`,
+        live: b2 === undefined ? 'Waiting for Branch 2 reading.' : `Set to ${b2.toFixed(2)} A ${over ? '— exceeds 3.00 A limit' : '— within 3.00 A limit'}`,
         liveTone: b2 === undefined ? 'neutral' : over ? 'bad' : b2 >= 2.4 ? 'warn' : 'ok',
         plain: 'Simulates how much electrical current Branch 2 is drawing (0 to 5 A).',
         spec: '10 kΩ · 0–5 V wiper -> Arduino A1',
@@ -275,9 +276,9 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
         id: 'LP1',
         title: 'LP1 — Branch 1 COB LED Lamp',
         live: !circuit ? 'Awaiting telemetry.'
-          : backup === 1 ? 'LIT VIA BACKUP — supplied from Branch 2 through K3!'
-          : lit ? 'LIT — supplied by primary breaker K1.'
-          : 'OFF (Dark) — no healthy feed available.',
+          : backup === 1 ? 'Lit via backup — supplied from Branch 2 through K3'
+          : lit ? 'Lit — supplied by primary breaker K1'
+          : 'Off (dark) — no healthy feed available',
         liveTone: !circuit ? 'neutral' : backup === 1 ? 'tie' : lit ? 'ok' : 'bad',
         plain: '12 V COB LED load for Branch 1. Stays lit during a Branch 1 fault via the K3 backup tie.',
         spec: '12 V DC COB LED · ~2.4 W (~0.2 A)',
@@ -290,9 +291,9 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
         id: 'LP2',
         title: 'LP2 — Branch 2 COB LED Lamp',
         live: !circuit ? 'Awaiting telemetry.'
-          : backup === 2 ? 'LIT VIA BACKUP — supplied from Branch 1 through K3!'
-          : lit ? 'LIT — supplied by primary breaker K2.'
-          : 'OFF (Dark) — no healthy feed available.',
+          : backup === 2 ? 'Lit via backup — supplied from Branch 1 through K3'
+          : lit ? 'Lit — supplied by primary breaker K2'
+          : 'Off (dark) — no healthy feed available',
         liveTone: !circuit ? 'neutral' : backup === 2 ? 'tie' : lit ? 'ok' : 'bad',
         plain: '12 V COB LED load for Branch 2. Stays lit during a Branch 2 fault if Branch 1 is healthy.',
         spec: '12 V DC COB LED · ~2.4 W (~0.2 A)',
@@ -1358,7 +1359,7 @@ export const CircuitStage = memo(function CircuitStage({
                 <span className="inspector-id">{liveHudData?.id ?? 'BOARD'}</span>
                 {pinned ? (
                   <button className="inspector-close" aria-label="Unpin inspector" onClick={() => { setPinned(null); setHovered(null); }}>
-                    Unpin ✕
+                    Unpin <X size={12} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 ) : (
                   <span className="hw-insp-mode">{liveHudData ? 'Hover preview' : 'Overview'}</span>
@@ -1370,7 +1371,7 @@ export const CircuitStage = memo(function CircuitStage({
             {probeMode && (
               <div className="dmm-card" aria-label="Virtual Multimeter MNA Readout">
                 <div className="dmm-head">
-                  <span>DIGITAL MULTIMETER · MNA SOLVER</span>
+                  <span>Multimeter · MNA solver</span>
                   <div className="dmm-actions">
                     {liveHudData && (
                       <button type="button" className="dmm-mini-btn" onClick={() => setComRefId(liveHudData.id)}>
@@ -1475,7 +1476,7 @@ export const CircuitStage = memo(function CircuitStage({
                 <span className="inspector-spec">{liveHudData.spec}</span>
                 {pinned && (
                   <button className="inspector-close" aria-label="Unpin inspector" onClick={() => { setPinned(null); setHovered(null); }}>
-                    Unpin ✕
+                    Unpin <X size={12} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 )}
               </div>

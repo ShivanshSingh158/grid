@@ -63,7 +63,7 @@ export function ConnectionToolbar({
     <header className="cmd-bar">
       <div className="cmd-left">
         <div className="brand-badge" aria-hidden="true">
-          <Zap size={16} strokeWidth={2.2} />
+          <Zap size={15} strokeWidth={1.5} />
         </div>
         <div className="brand-copy">
           <h1>Self-Healing Microgrid</h1>
@@ -100,7 +100,7 @@ export function ConnectionToolbar({
               onClick={connect}
               title={serialSupported ? 'Connect to HC-05 COM port at 9600 baud' : 'Use Chrome or Edge on localhost/HTTPS for Web Serial'}
             >
-              <Bluetooth size={14} strokeWidth={2.1} />
+              <Bluetooth size={15} strokeWidth={1.5} />
               Connect Bluetooth
             </button>
           ) : null}
@@ -112,13 +112,13 @@ export function ConnectionToolbar({
             aria-pressed={demo}
             onClick={toggleDemo}
           >
-            <FlaskConical size={14} strokeWidth={2} />
+            <FlaskConical size={15} strokeWidth={1.5} />
             {demo ? 'Stop Demo' : 'Demo Mode'}
           </button>
         </div>
 
         <button type="button" className="btn" aria-pressed={presentation} onClick={onTogglePresentation}>
-          <Monitor size={14} strokeWidth={2} />
+          <Monitor size={15} strokeWidth={1.5} />
           {presentation ? 'Exit' : 'Presentation'}
         </button>
 
@@ -128,7 +128,7 @@ export function ConnectionToolbar({
           popoverTarget="tools-popover"
           aria-label="More tools and settings"
         >
-          <MoreHorizontal size={15} />
+          <MoreHorizontal size={15} strokeWidth={1.5} />
         </button>
 
         <div ref={toolsMenuRef} id="tools-popover" popover="auto" className="tools-menu anchored-top-panel">
@@ -147,7 +147,7 @@ export function ConnectionToolbar({
                   aria-pressed={themeMode === mode}
                   onClick={() => onThemeChange(mode)}
                 >
-                  <Icon size={12.5} />
+                  <Icon size={13} strokeWidth={1.5} />
                   <span>{label}</span>
                 </button>
               ))}
@@ -163,7 +163,7 @@ export function ConnectionToolbar({
               onClick={onToggleSound}
             >
               <span className="tools-item-lead">
-                {sound ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                {sound ? <Volume2 size={15} strokeWidth={1.5} /> : <VolumeX size={15} strokeWidth={1.5} />}
                 <span>Sound alerts</span>
               </span>
               <span className="ui-switch-track" aria-hidden="true">
@@ -172,13 +172,13 @@ export function ConnectionToolbar({
             </button>
 
             <button type="button" className="tools-menu-item" onClick={() => { closeMenu(); pairingDialogRef.current?.showModal(); }}>
-              <span className="tools-item-lead"><HelpCircle size={14} /><span>HC-05 pairing guide</span></span>
+              <span className="tools-item-lead"><HelpCircle size={15} strokeWidth={1.5} /><span>HC-05 pairing guide</span></span>
             </button>
             <button type="button" className="tools-menu-item" onClick={() => { closeMenu(); onFullscreen(); }}>
-              <span className="tools-item-lead"><Maximize2 size={14} /><span>Toggle fullscreen</span></span>
+              <span className="tools-item-lead"><Maximize2 size={15} strokeWidth={1.5} /><span>Toggle fullscreen</span></span>
             </button>
             <button type="button" className="tools-menu-item" onClick={() => { closeMenu(); onSnapshot(); }}>
-              <span className="tools-item-lead"><Download size={14} /><span>Save circuit as PNG</span></span>
+              <span className="tools-item-lead"><Download size={15} strokeWidth={1.5} /><span>Save circuit as PNG</span></span>
             </button>
           </div>
         </div>

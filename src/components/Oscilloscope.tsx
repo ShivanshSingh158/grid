@@ -25,7 +25,7 @@ export function Oscilloscope() {
     <section className="panel scope-panel" aria-labelledby="scope-title">
       <div className="panel-head">
         <h2 id="scope-title">Current history</h2>
-        <span className="panel-meta">LAST 60 S</span>
+        <span className="panel-meta">Last 60 s</span>
       </div>
 
       <div className="chart-legend-bar">

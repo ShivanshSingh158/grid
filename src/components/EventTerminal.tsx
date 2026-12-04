@@ -34,7 +34,7 @@ export function EventsPopover({ id }: { id: string }) {
             CSV
           </button>
           <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close events panel">
-            <X size={14} />
+            <X size={14} strokeWidth={1.5} />
           </button>
         </div>
       </div>

@@ -77,7 +77,7 @@ function DetailsPopover({ id }: { id: string }) {
       <div className="dock-pop-head">
         <h3 id="details-pop-title">Details</h3>
         <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close details panel">
-          <X size={14} />
+          <X size={14} strokeWidth={1.5} />
         </button>
       </div>
 
@@ -154,7 +154,7 @@ function SessionsPopover({ id, onError }: { id: string; onError: (error: string 
       <div className="dock-pop-head">
         <h3 id="sessions-pop-title">Sessions</h3>
         <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close sessions panel">
-          <X size={14} />
+          <X size={14} strokeWidth={1.5} />
         </button>
       </div>
 
@@ -240,7 +240,7 @@ function DemoControlsPopover({ id }: { id: string }) {
       <div className="dock-pop-head">
         <h3 id="demo-pop-title">{replay ? 'Session replay' : 'Demo controls'}</h3>
         <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close controls">
-          <X size={14} />
+          <X size={14} strokeWidth={1.5} />
         </button>
       </div>
 
@@ -327,20 +327,20 @@ export function FooterControls({ onError }: { onError: (error: string | null) =>
   return (
     <div className="dock-actions hide-in-presentation" aria-label="Panels and controls">
       <button type="button" className="btn dock-btn" popoverTarget="events-popover">
-        <FileText size={14} strokeWidth={2} />
+        <FileText size={15} strokeWidth={1.5} />
         <span>Events</span>
         {events.length > 0 && <span className="dock-pill-count">{events.length}</span>}
       </button>
       <EventsPopover id="events-popover" />
 
       <button type="button" className="btn dock-btn" popoverTarget="details-popover">
-        <Info size={14} strokeWidth={2} />
+        <Info size={15} strokeWidth={1.5} />
         <span>Details</span>
       </button>
       <DetailsPopover id="details-popover" />
 
       <button type="button" className="btn dock-btn" popoverTarget="sessions-popover">
-        <Database size={14} strokeWidth={2} />
+        <Database size={15} strokeWidth={1.5} />
         <span>Sessions</span>
         {recording && <span className="rec-dot">●</span>}
       </button>
@@ -349,9 +349,9 @@ export function FooterControls({ onError }: { onError: (error: string | null) =>
       {hasSimOrReplay && (
         <>
           <button type="button" className="btn dock-btn dock-btn-primary" popoverTarget="demo-controls-popover">
-            <SlidersHorizontal size={14} strokeWidth={2} />
+            <SlidersHorizontal size={15} strokeWidth={1.5} />
             <span>{replay ? 'Replay controls' : 'Demo controls'}</span>
-            <ChevronUp size={13} />
+            <ChevronUp size={13} strokeWidth={1.5} />
           </button>
           <DemoControlsPopover id="demo-controls-popover" />
         </>
