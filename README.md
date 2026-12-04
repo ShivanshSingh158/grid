@@ -1,0 +1,38 @@
+# PEC Electrical Engineering Self-Healing Microgrid
+
+The dashboard visualizes the two-branch Arduino demonstrator. The currents are scaled potentiometer readings. The schematic displays the relay commands and the resulting lamp states inferred from the netlist.
+
+## Run locally
+
+Use Node.js 22.12 or later.
+
+    npm ci
+    npm run dev
+
+Open the URL Vite prints, usually **http://localhost:5173/**. Install dependencies before the demonstration. The app uses bundled assets and works offline on localhost.
+
+## Live HC-05
+
+1. Pair the HC-05 in the operating system using Bluetooth Classic SPP. PIN **1234** 
+2. On Windows, find the outgoing HC-05 port under **Bluetooth and devices → Devices → More Bluetooth settings → COM Ports**. Close any terminal using that port.
+3. Move either potentiometer slightly after connecting. The dashboard keeps the last measured values between transmissions and shows packet age. The link uses 9600 baud, 8N1.
+
+The trip ring estimates the remaining confirmation time from the first over-limit packet. Only a received fault flag confirms that a breaker tripped. Invalid packets leave the last valid reading in place. The dashboard reads data and updates its display. Physical resets are handled by the demonstrator.
+
+## Rehearse and record
+
+Choose **Simulate Hardware** or open **?demo=1**. The pots and fault buttons generate the same packet format. **Lower both** brings the simulated currents below the threshold so **Reset** can clear the latch. **Short spike** demonstrates a transient, and **Presentation** runs the scripted sequence when using Demo.
+
+**Record & Replay** captures DATA packets and events. Stop recording, then export JSON for replay or CSV for analysis. Disconnect or stop Demo before replaying. Play the session or scrub the slider. The browser retains the current recording until you close or reload the page, so download it to keep it.
+
+Keyboard shortcuts: **1**, **2**, and **3** inject Demo faults. **F** toggles fullscreen, **M** toggles sound, and **D** toggles Demo from standby.
+
+[Live demo script](docs/live-demo.md) · [Dashboard screenshot](docs/dashboard-demo.png)
+
+## Verify and deploy
+
+    npm test
+    npm run build
+    npm run preview
+
+The static build is in **dist/**. In the GitHub repository settings, select **Pages → Build and deployment → GitHub Actions**. Push to **main** or run the deployment workflow manually.
