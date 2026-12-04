@@ -1,21 +1,130 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { describeCircuit, lcdLines } from '../services/monitor.ts';
+import { SplitSchematicSvg } from './SplitSchematicSvg.tsx';
 import type { Connection, GridTelemetry } from '../types/grid.ts';
 
-type NetTone = 'vb' | '5v' | 'signal' | 'backup' | 'fault' | 'gnd' | 'off';
-type NetGroupId = 'vb' | '5v' | 'gnd' | 'rv1' | 'rv2' | 'i2c' | 'd2' | 'd4' | 'd5' | 'd6' | 'uart' | 'load1' | 'load2' | 'tie';
-type LiveTone = 'ok' | 'warn' | 'bad' | 'tie' | 'neutral';
+export type NetTone = 'vb' | '5v' | 'signal' | 'backup' | 'fault' | 'gnd' | 'off';
+export type NetGroupId = 'vb' | '5v' | 'gnd' | 'rv1' | 'rv2' | 'i2c' | 'd2' | 'd4' | 'd5' | 'd6' | 'uart' | 'load1' | 'load2' | 'tie';
+export type LiveTone = 'ok' | 'warn' | 'bad' | 'tie' | 'neutral';
+type CircuitLayout = 'twin' | 'split';
 
-interface InspectorData {
+export interface InspectorData {
   id: string;
   title: string;
   live: string;
   liveTone: LiveTone;
   plain: string;
+  why?: string;
   spec: string;
   net?: NetGroupId;
   pinned?: boolean;
+}
+
+interface CutoutMeta {
+  src: string;
+  caption: string;
+  why: string;
+}
+
+function getCutoutMeta(id: string): CutoutMeta {
+  const base = id.split('.')[0];
+  if (id === 'U2.RST') {
+    return {
+      src: './cutouts/u2-rst.jpg',
+      caption: 'On-Board MCU Reset Button & USB-B Port',
+      why: 'Every Arduino Uno includes a built-in hardware RESET tactile switch wired straight to the ATmega328P reset pin. Pressing it restarts setup(), immediately clearing latched faults without needing an external button.',
+    };
+  }
+  switch (base) {
+    case 'BT1':
+      return {
+        src: './cutouts/bt1.jpg',
+        caption: '3 × 18650 Lithium-Ion Series Pack (11.1 V)',
+        why: 'Three 3.7 V 18650 cells in series provide a compact, high-current 11.1 V DC microgrid bus capable of driving both 12 V COB lamps alongside the 5 V buck regulator without mains AC.',
+      };
+    case 'SW1':
+      return {
+        src: './cutouts/sw1.jpg',
+        caption: 'KCD1 Main Rocker Power Switch',
+        why: 'Provides a safe physical DC master disconnect between the 18650 battery positive lead and all downstream electronics during wiring checks, demonstrations, and standby.',
+      };
+    case 'U1':
+      return {
+        src: './cutouts/u1.jpg',
+        caption: 'LM2596 DC-DC Step-Down Buck Converter',
+        why: 'Stepping 11.1 V efficiently down to a regulated 5.00 V prevents burning out the relay coils, LCD backlight, potentiometers, and HC-05, while its shared IN−/OUT− terminal anchors the board common GND.',
+      };
+    case 'RV1':
+      return {
+        src: './cutouts/rv1.jpg',
+        caption: 'Branch 1 Load Control Potentiometer (10 kΩ)',
+        why: 'Acts as a real-time analog current sensor emulator (0–5 V wired to Arduino A0) so faults > 3.00 A and short spikes < 1.0 s can be safely demonstrated on the desk without damaging real power supplies.',
+      };
+    case 'RV2':
+      return {
+        src: './cutouts/rv2.jpg',
+        caption: 'Branch 2 Load Control Potentiometer (10 kΩ)',
+        why: 'Produces a 0–5 V analog voltage on Arduino A1 representing Branch 2 load current (0.00–5.00 A), allowing independent fault testing and K3 backup tie validation.',
+      };
+    case 'LCD1':
+      return {
+        src: './cutouts/lcd1.jpg',
+        caption: '16×2 Character LCD with PCF8574 I²C Backpack',
+        why: 'Using an I²C serial backpack needs only two signal pins (A4 SDA & A5 SCL) instead of 6+ parallel GPIO wires, keeping live local branch currents and trip status visible right on the board.',
+      };
+    case 'U2':
+      return {
+        src: './cutouts/u2.jpg',
+        caption: 'Arduino Uno R3 Controller (ATmega328P)',
+        why: 'Runs the protection firmware loop every 150 ms: samples A0/A1, enforces the 1.0 s inverse-time fault confirmation delay (> 3.00 A), drives active-LOW relays D4–D6, updates LCD1, and streams CSV packets via D11 TX.',
+      };
+    case 'K1':
+      return {
+        src: './cutouts/k1.jpg',
+        caption: 'K1 Relay Module (HW-307 · Branch 1 Breaker)',
+        why: 'Electrically isolates high-current Branch 1 load switching from the 5 V Arduino microcontroller. Stays energized (D4 LOW) during normal operation and opens (D4 HIGH) when Branch 1 faults.',
+      };
+    case 'K2':
+      return {
+        src: './cutouts/k2.jpg',
+        caption: 'K2 Relay Module (HW-307 · Branch 2 Breaker)',
+        why: 'Dedicated primary circuit breaker for Branch 2 controlled by active-LOW pin D5. Trips open after 1.0 s of > 3.00 A overcurrent so faults never propagate upstream.',
+      };
+    case 'K3':
+      return {
+        src: './cutouts/k3.jpg',
+        caption: 'K3 Backup Tie Relay (HW-307 · BACK UP)',
+        why: 'Provides self-healing redundancy between Load Node 1 (COM) and Load Node 2 (NO). It closes (D6 LOW) ONLY when a single branch faults so the healthy breaker keeps both COB lamps illuminated.',
+      };
+    case 'LP1':
+      return {
+        src: './cutouts/lp1.jpg',
+        caption: 'LP1 Branch 1 Load (12 V COB LED Module)',
+        why: 'Chip-on-Board 12 V LED gives clear, instant visual feedback during project demos—staying brightly lit via Branch 2 through K3 even after its own K1 breaker trips open.',
+      };
+    case 'LP2':
+      return {
+        src: './cutouts/lp2.jpg',
+        caption: 'LP2 Branch 2 Load (12 V COB LED Module)',
+        why: 'Warm-amber 12 V COB LED represents critical Branch 2 consumers. Its negative wire returns via the shared 0 V GND bus directly to U1 and BT1 −.',
+      };
+    case 'R1':
+    case 'R2':
+    case 'serial-divider':
+    case 'HC-05':
+      return {
+        src: './cutouts/hc05.jpg',
+        caption: 'HC-05 Bluetooth SPP Module & 1 kΩ / 2 kΩ Divider',
+        why: 'Streams live Arduino telemetry wirelessly at 9600 baud to this web SCADA over Web Serial. Because HC-05 RXD is 3.3 V-only, the 1 kΩ / 2 kΩ resistor divider steps down Arduino 5 V D11 TX safely.',
+      };
+    default:
+      return {
+        src: './cutouts/board.jpg',
+        caption: 'Self-Healing Microgrid Hardware Prototype',
+        why: 'Complete wired DC microgrid demonstrator combining 11.1 V battery storage, 5 V buck regulation, ATmega328P overcurrent protection, a 3-relay self-healing bus tie, 16×2 I²C LCD, and wireless HC-05 telemetry.',
+      };
+  }
 }
 
 function getComponentInfo(id: string, telemetry: GridTelemetry | null, connection: Connection): InspectorData {
@@ -38,7 +147,7 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
       return {
         id: 'SW1',
         title: 'Main Rocker Power Switch',
-        live: telemetry ? 'Closed — passing +VB (11.1 V) to the microgrid.' : 'Main DC disconnect switch.',
+        live: telemetry ? 'Closed — passing +VB (11.1 V) downstream.' : 'Open (Standby) — +VB bus disconnected.',
         liveTone: telemetry ? 'ok' : 'neutral',
         plain: 'Manual on/off power switch between the battery pack and the rest of the circuit.',
         spec: 'KCD1 rocker · Main DC disconnect',
@@ -50,8 +159,8 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
         title: '5V Buck Converter (LM2596)',
         live: telemetry ? 'Stepping 11.1 V battery down to a steady +5V rail.' : 'Regulates +VB down to +5V.',
         liveTone: telemetry ? 'ok' : 'neutral',
-        plain: 'Lowers 11.1 V down to steady 5 V so the relays, display, pots, and Bluetooth stay safe.',
-        spec: 'In: 4.5–40 V · Out: 5.00 V · 3 A max',
+        plain: 'Lowers 11.1 V down to 5 V. Its shared negative rail (IN−/OUT−) is the common GND hub where BT1 − and the COB LED negative returns meet.',
+        spec: 'In: 4.5–40 V · Out: 5.00 V · 3 A max · Shared GND',
         net: '5v',
       };
     case 'RV1': {
@@ -93,25 +202,25 @@ function getComponentInfo(id: string, telemetry: GridTelemetry | null, connectio
         plain: 'Reads both dials every 150 ms. If current stays above 3.00 A for 1.0 s, it trips that breaker and closes K3.',
         spec: 'ATmega328P · 5 V logic · 16 MHz',
       };
+    case 'U2.RST':
+      return {
+        id: 'U2.RST',
+        title: 'On-Board Arduino Reset Pushbutton',
+        live: 'Physical tactile MCU reset switch mounted near USB-B port.',
+        liveTone: 'ok',
+        plain: 'Reboots the ATmega328P microcontroller and restarts setup(), clearing any latched fault immediately (separate from the unused D2 header pin).',
+        spec: 'ATmega328P RESET -> GND · Active LOW · Built-in',
+        net: 'gnd',
+      };
     case 'LCD1':
       return {
         id: 'LCD1',
         title: 'On-Board 16×2 Display',
         live: `Showing: "${lcd1}" / "${lcd2}"`,
         liveTone: telemetry ? (backup ? 'tie' : telemetry.f1 && telemetry.f2 ? 'bad' : 'ok') : 'neutral',
-        plain: 'Small blue I²C screen wired to the Arduino to display live status directly on the hardware.',
+        plain: 'Blue 16×2 screen with PCF8574 I²C backpack (VCC, GND, SDA A4, SCL A5) showing live readings directly on the hardware board.',
         spec: '16×2 I²C (0x27) · SDA A4 / SCL A5',
         net: 'i2c',
-      };
-    case 'S1':
-      return {
-        id: 'S1',
-        title: 'Manual Reset Button (Not Fitted)',
-        live: 'Hardware button is not mounted on this prototype board.',
-        liveTone: 'neutral',
-        plain: 'Pin D2 clears a latched fault once both currents drop below 3.00 A. In Demo mode, use Reset below.',
-        spec: 'Arduino D2 (INPUT_PULLUP) · Not fitted',
-        net: 'd2',
       };
     case 'K1': {
       const closed = circuit?.relays[0];
@@ -231,7 +340,7 @@ interface WireProps {
   highlighted?: boolean;
 }
 
-function Wire({ d, tone, net, flow = false, current = 1, highlighted = false }: WireProps) {
+export function Wire({ d, tone, net, flow = false, current = 1, highlighted = false }: WireProps) {
   const duration = Math.max(0.32, 1.3 - Math.min(5, Math.max(0, current)) / 5) + 's';
   return (
     <g className={`net-group net-${tone}${highlighted ? ' highlighted' : ''}`} data-net={net}>
@@ -241,7 +350,7 @@ function Wire({ d, tone, net, flow = false, current = 1, highlighted = false }: 
   );
 }
 
-function PowerFlag5V({
+export function PowerFlag5V({
   x, y, dir = 'up', active, highlighted,
 }: {
   x: number; y: number; dir?: 'up' | 'left' | 'right'; active: boolean; highlighted: boolean;
@@ -274,7 +383,7 @@ function PowerFlag5V({
   );
 }
 
-function GroundSymbol({
+export function GroundSymbol({
   x, y, dir = 'down', highlighted, flow = false, current = 1,
 }: {
   x: number; y: number; dir?: 'down' | 'left'; highlighted: boolean; flow?: boolean; current?: number;
@@ -315,7 +424,7 @@ interface TerminalProps {
   onLeave: () => void;
 }
 
-function Terminal({ id, x, y, netName, voltage, liveText, plain, tone, netGroup, onInspect, onLeave }: TerminalProps) {
+export function Terminal({ id, x, y, netName, voltage, liveText, plain, tone, netGroup, onInspect, onLeave }: TerminalProps) {
   const build = (): InspectorData => ({
     id,
     title: `Terminal ${id} (${netName})`,
@@ -360,8 +469,20 @@ export const CircuitStage = memo(function CircuitStage({
 }) {
   const [hovered, setHovered] = useState<InspectorData | null>(null);
   const [pinned, setPinned] = useState<InspectorData | null>(null);
+  const [layout, setLayout] = useState<CircuitLayout>(() => {
+    try {
+      return localStorage.getItem('microgrid-circuit-layout') === 'split' ? 'split' : 'twin';
+    } catch {
+      return 'twin';
+    }
+  });
   const hideTimer = useRef<number | undefined>(undefined);
   const hudHovered = useRef(false);
+
+  const selectLayout = (next: CircuitLayout) => {
+    setLayout(next);
+    try { localStorage.setItem('microgrid-circuit-layout', next); } catch { /* ignore */ }
+  };
 
   const prevRelays = useRef<[boolean | undefined, boolean | undefined]>([undefined, undefined]);
   const [sparkKeys, setSparkKeys] = useState<[number, number]>([0, 0]);
@@ -450,11 +571,41 @@ export const CircuitStage = memo(function CircuitStage({
       ? activeData
       : getComponentInfo(activeData.id, telemetry, connection))
     : null;
+  const activeMeta = getCutoutMeta(liveHudData?.id ?? 'board');
+  const overviewStatus = !hasTelemetry
+    ? 'Switch SW1 is open (Standby) — start Demo Mode or connect Bluetooth to energize.'
+    : telemetry?.f1 && telemetry?.f2
+      ? 'Dual fault latched — both breakers open, K3 backup disabled.'
+      : backup
+        ? `Branch ${backup} isolated — backup tie K3 keeps both lamps lit.`
+        : 'Normal operation — K1 & K2 closed, feeding both 12 V COB loads.';
 
   return (
     <section className="panel schematic-panel" aria-labelledby="circuit-title">
       <div className="panel-head">
-        <h2 id="circuit-title">Live Circuit Diagram</h2>
+        <div className="schematic-head-left">
+          <h2 id="circuit-title">Live Circuit Diagram</h2>
+          <div className="circuit-view-segmented" role="group" aria-label="Circuit diagram layout">
+            <button
+              type="button"
+              className="circuit-seg-btn"
+              aria-pressed={layout === 'twin'}
+              onClick={() => selectLayout('twin')}
+              title="1:1 physical board wiring layout"
+            >
+              Board Twin
+            </button>
+            <button
+              type="button"
+              className="circuit-seg-btn"
+              aria-pressed={layout === 'split'}
+              onClick={() => selectLayout('split')}
+              title="Split Power stage and Control/Telemetry schematic"
+            >
+              Power &amp; Control
+            </button>
+          </div>
+        </div>
         <div className="schematic-head-right">
           <div className="schematic-legend" aria-label="Wire color key">
             <span style={{ color: 'var(--net-vb)' }}><i />+VB 11.1V</span>
@@ -475,45 +626,80 @@ export const CircuitStage = memo(function CircuitStage({
         </div>
       </div>
 
-      <div
-        className="schematic-canvas-wrap"
-        onClick={() => { setPinned(null); setHovered(null); }}
-      >
-        <svg
-          className="circuit-svg"
-          viewBox="0 0 1160 630"
-          preserveAspectRatio="xMidYMid meet"
-          role="group"
-          aria-label="Interactive self-healing microgrid circuit schematic"
+      <div className={`schematic-stage-body${expanded ? ' is-expanded' : ''}`}>
+        <div
+          className="schematic-canvas-wrap"
+          onClick={() => { setPinned(null); setHovered(null); }}
         >
-          {/* ================= 1. MAIN POWER BUSBAR (+VB 11.1 V) ================= */}
-          <Wire d="M120 72V40H168 M228 40H522" tone={vbTone} net="vb" flow={hasTelemetry} current={2} highlighted={activeNet === 'vb'} />
-          <Wire d="M334 40V72" tone={vbTone} net="vb" flow={hasTelemetry} current={1.2} highlighted={activeNet === 'vb'} />
-          <Wire d="M522 40V148" tone={vbTone} net="vb" flow={hasTelemetry} current={1} highlighted={activeNet === 'vb'} />
-          <Wire d="M522 40H896V176" tone={vbTone} net="vb" flow={Boolean(k1Closed)} current={backup === 2 ? b1 + b2 : b1} highlighted={activeNet === 'vb'} />
-          <Wire d="M648 40V346H896V396" tone={vbTone} net="vb" flow={Boolean(k2Closed)} current={backup === 1 ? b1 + b2 : b2} highlighted={activeNet === 'vb'} />
-          <text className="sch-rail-tag net-vb" x="304" y="25">+VB · 11.1 V (SWITCHED BATTERY BUS)</text>
+          {layout === 'split' ? (
+            <SplitSchematicSvg
+              expanded={expanded}
+              telemetry={telemetry}
+              connection={connection}
+              activeData={activeData}
+              activeNet={activeNet}
+              sparkKeys={sparkKeys}
+              hoverComp={hoverComp}
+              inspect={inspect}
+              scheduleLeave={scheduleLeave}
+            />
+          ) : (
+            <svg
+              className="circuit-svg"
+              viewBox="0 0 1168 644"
+              preserveAspectRatio={expanded ? 'xMinYMid meet' : 'xMidYMid meet'}
+              role="group"
+              aria-label="Interactive self-healing microgrid circuit schematic"
+            >
+          {/* ================= 1. MAIN POWER BUSBAR (+VB 11.1 V — OFF PAST OPEN SW1 IN STANDBY) ================= */}
+          <Wire d="M128 72V40H168" tone="vb" net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M228 40H896V176" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M334 40V72" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M522 40V148" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <Wire d="M648 40V346H896V396" tone={vbTone} net="vb" flow={hasTelemetry} current={1.6} highlighted={activeNet === 'vb'} />
+          <text className="sch-rail-tag net-vb" x="304" y="25" style={{ opacity: hasTelemetry ? 1 : 0.45 }}>
+            +VB · 11.1 V ({hasTelemetry ? 'ENERGIZED BUS' : 'SWITCH OPEN — OFF'})
+          </text>
 
           {[[334, 40], [522, 40], [648, 40]].map(([cx, cy], i) => (
-            <circle key={i} cx={cx} cy={cy} r="3.6" fill="var(--net-vb)" />
+            <circle key={i} cx={cx} cy={cy} r="3.6" fill={hasTelemetry ? 'var(--net-vb)' : 'var(--net-off)'} />
           ))}
 
-          {/* ================= 2. STRUCTURED NET FLAGS (+5V & GND) ================= */}
+          {/* ================= 2. CLOSED-LOOP 0 V COMMON GND RETURN -> BT1 − ================= */}
+          <Wire
+            d="M1118 192H1144V612H26V136H92 M1118 412H1144 M334 154V164H26"
+            tone="gnd"
+            net="gnd"
+            flow={lp1Lit || lp2Lit}
+            current={lp1Lit || lp2Lit ? Math.max(0.8, (lp1Lit ? b1 : 0) + (lp2Lit ? b2 : 0)) : 0}
+            highlighted={activeNet === 'gnd'}
+          />
+          <Wire d="M522 514V612 M754 590V612 M932 584V612" tone="gnd" net="gnd" highlighted={activeNet === 'gnd'} />
+          {[[1144, 412], [26, 164], [522, 612], [754, 612], [932, 612]].map(([cx, cy], i) => (
+            <circle key={i} cx={cx} cy={cy} r="3.2" fill="var(--net-gnd)" />
+          ))}
+          {(lp1Lit || lp2Lit) && (
+            <g fill="var(--cad-secondary)">
+              <polygon points="622,608 612,612 622,616" />
+              <polygon points="22,366 26,356 30,366" />
+            </g>
+          )}
+          <text className="sch-sub" x="580" y="631" textAnchor="middle" style={{ fill: 'var(--net-off-ink)' }}>
+            0 V COMMON GND RETURN (LP1 / LP2 − → U1 IN−/OUT− → BT1 −)
+          </text>
+
+          {/* +5V Distribution Flags & Secondary Module Local Grounds */}
           <PowerFlag5V x={406} y={114} dir="right" active={hasTelemetry} highlighted={activeNet === '5v'} />
-          <GroundSymbol x={334} y={154} highlighted={activeNet === 'gnd'} />
-          <GroundSymbol x={522} y={514} highlighted={activeNet === 'gnd'} />
 
-          {/* Column 1 Left Rail (+5V & GND cleanly aligned on x=84) */}
-          <GroundSymbol x={84} y={136} dir="left" highlighted={activeNet === 'gnd'} />
-          <PowerFlag5V x={84} y={214} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
-          <GroundSymbol x={84} y={248} dir="left" highlighted={activeNet === 'gnd'} />
-          <PowerFlag5V x={84} y={318} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
-          <GroundSymbol x={84} y={352} dir="left" highlighted={activeNet === 'gnd'} />
-          <PowerFlag5V x={84} y={422} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
-          <GroundSymbol x={84} y={464} dir="left" highlighted={activeNet === 'gnd'} />
-          <GroundSymbol x={84} y={540} dir="left" highlighted={activeNet === 'gnd'} />
+          {/* Column 1 Left Rail (+5V & Local GND clear of x=26 bus) */}
+          <PowerFlag5V x={92} y={214} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
+          <GroundSymbol x={92} y={248} dir="left" highlighted={activeNet === 'gnd'} />
+          <PowerFlag5V x={92} y={316} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
+          <GroundSymbol x={92} y={350} dir="left" highlighted={activeNet === 'gnd'} />
+          <PowerFlag5V x={92} y={422} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
+          <GroundSymbol x={92} y={464} dir="left" highlighted={activeNet === 'gnd'} />
 
-          {/* Column 3 Relay Rail (+5V & GND cleanly aligned on x=720) */}
+          {/* Column 3 Relay Rail (+5V & Local GND) */}
           <PowerFlag5V x={720} y={168} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
           <GroundSymbol x={720} y={210} dir="left" highlighted={activeNet === 'gnd'} />
           <PowerFlag5V x={720} y={278} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
@@ -521,37 +707,42 @@ export const CircuitStage = memo(function CircuitStage({
           <PowerFlag5V x={720} y={388} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
           <GroundSymbol x={720} y={430} dir="left" highlighted={activeNet === 'gnd'} />
 
-          {/* Bottom Telemetry Rail (Spacious, Zero Text Overlap) */}
-          <PowerFlag5V x={862} y={520} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
-          <GroundSymbol x={950} y={586} highlighted={activeNet === 'gnd'} />
-          <GroundSymbol x={766} y={592} highlighted={activeNet === 'gnd'} />
+          {/* HC-05 +5V Pin */}
+          <PowerFlag5V x={842} y={533} dir="left" active={hasTelemetry} highlighted={activeNet === '5v'} />
 
-          {/* ================= 3. CLEAN ORTHOGONAL SIGNAL TRACES ================= */}
-          <Wire d="M274 224H420" tone={sigTone} net="rv1" highlighted={activeNet === 'rv1'} />
-          <Wire d="M274 328H420" tone={sigTone} net="rv2" highlighted={activeNet === 'rv2'} />
-          <Wire d="M274 424H420 M274 454H420" tone={sigTone} net="i2c" highlighted={activeNet === 'i2c'} />
-          <Wire d="M274 540H352V490H420" tone="off" net="d2" highlighted={activeNet === 'd2'} />
+          {/* ================= 3. CLEAN ORTHOGONAL SIGNAL TRACES & UNUSED STUBS ================= */}
+          <Wire d="M276 226H420" tone={sigTone} net="rv1" highlighted={activeNet === 'rv1'} />
+          <Wire d="M276 328H420" tone={sigTone} net="rv2" highlighted={activeNet === 'rv2'} />
+          <Wire d="M276 424H420 M276 454H420" tone={sigTone} net="i2c" highlighted={activeNet === 'i2c'} />
 
+          {/* Explicit Unused Pins (x N/C) on Arduino U2 */}
+          <line x1="402" y1="494" x2="420" y2="494" stroke="var(--net-off)" strokeWidth="1.6" strokeDasharray="3 3" />
+          <path d="M394 490l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
+          <text className="sch-sub" x="389" y="497" textAnchor="end" style={{ fontSize: '9.5px' }}>N/C (No ext switch)</text>
+
+          <line x1="624" y1="450" x2="642" y2="450" stroke="var(--net-off)" strokeWidth="1.6" strokeDasharray="3 3" />
+          <path d="M645 446l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
+          <text className="sch-sub" x="656" y="453" style={{ fontSize: '9.5px' }}>N/C (Dummy RX)</text>
+
+          {/* Relay Control Signals */}
           <Wire d="M624 186H720" tone={!hasTelemetry ? 'off' : k1Closed ? '5v' : 'fault'} net="d4" highlighted={activeNet === 'd4'} />
           <Wire d="M624 296H720" tone={!hasTelemetry ? 'off' : k3Closed ? 'backup' : 'signal'} net="d6" highlighted={activeNet === 'd6'} />
           <Wire d="M624 406H720" tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} net="d5" highlighted={activeNet === 'd5'} />
 
           {/* UART 5V -> 3.3V Divider -> HC-05.RXD */}
-          <Wire d="M624 486H648V542H676 M736 542H862 M766 542V552" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
-          <circle cx="766" cy="542" r="3.4" fill="var(--net-signal)" />
-          <text className="sch-pin-label" x="766" y="527" textAnchor="middle">3.3 V</text>
+          <Wire d="M624 490H648V548H672 M726 548H842 M754 548V555" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
+          <circle cx="754" cy="548" r="3.4" fill={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} />
+          <text className="sch-pin-label" x="754" y="534" textAnchor="middle" style={{ opacity: hasTelemetry ? 1 : 0.65 }}>3.3 V</text>
 
-          {/* ================= 4. LOAD, TIE & TRUE GROUND RETURNS ================= */}
+          {/* ================= 4. LOAD & BACKUP TIE PATHS ================= */}
           <Wire d="M944 192H984" tone={load1Tone} net="load1" flow={Boolean(k1Closed)} current={b1} highlighted={activeNet === 'load1'} />
-          <Wire d="M984 192H1044" tone={load1AfterNodeTone} net={backup === 1 ? 'tie' : 'load1'} flow={lp1Lit} current={backup === 1 ? b2 : b1} highlighted={activeNet === 'load1' || activeNet === 'tie'} />
-          <GroundSymbol x={1090} y={236} highlighted={activeNet === 'gnd'} flow={lp1Lit} current={backup === 1 ? b2 : b1} />
+          <Wire d="M984 192H1032" tone={load1AfterNodeTone} net={backup === 1 ? 'tie' : 'load1'} flow={lp1Lit} current={backup === 1 ? b2 : b1} highlighted={activeNet === 'load1' || activeNet === 'tie'} />
 
-          <Wire d="M944 412H1010" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
-          <Wire d="M1010 412H1044" tone={load2AfterNodeTone} net={backup === 2 ? 'tie' : 'load2'} flow={lp2Lit} current={backup === 2 ? b1 : b2} highlighted={activeNet === 'load2' || activeNet === 'tie'} />
-          <GroundSymbol x={1090} y={456} highlighted={activeNet === 'gnd'} flow={lp2Lit} current={backup === 2 ? b1 : b2} />
+          <Wire d="M944 412H1008" tone={load2Tone} net="load2" flow={Boolean(k2Closed)} current={b2} highlighted={activeNet === 'load2'} />
+          <Wire d="M1008 412H1032" tone={load2AfterNodeTone} net={backup === 2 ? 'tie' : 'load2'} flow={lp2Lit} current={backup === 2 ? b1 : b2} highlighted={activeNet === 'load2' || activeNet === 'tie'} />
 
           <Wire
-            d={backup === 1 ? 'M1010 412V320H944 M944 282H984V192' : 'M984 192V282H944 M944 320H1010V412'}
+            d={backup === 1 ? 'M1008 412V320H944 M944 282H984V192' : 'M984 192V282H944 M944 320H1008V412'}
             tone={tieTone}
             net="tie"
             flow={Boolean(backup)}
@@ -560,10 +751,10 @@ export const CircuitStage = memo(function CircuitStage({
           />
 
           {/* Directional Power Arrows */}
-          {k1Closed && <polygon points="958,187 968,192 958,197" fill="var(--net-vb)" />}
-          {lp1Lit && <polygon points="1014,187 1024,192 1014,197" fill={backup === 1 ? 'var(--net-backup)' : 'var(--net-vb)'} />}
-          {k2Closed && <polygon points="964,407 974,412 964,417" fill="var(--net-vb)" />}
-          {lp2Lit && <polygon points="1020,407 1030,412 1020,417" fill={backup === 2 ? 'var(--net-backup)' : 'var(--net-vb)'} />}
+          {k1Closed && <polygon points="956,187 966,192 956,197" fill="var(--net-vb)" />}
+          {lp1Lit && <polygon points="1006,187 1016,192 1006,197" fill={backup === 1 ? 'var(--net-backup)' : 'var(--net-vb)'} />}
+          {k2Closed && <polygon points="962,407 972,412 962,417" fill="var(--net-vb)" />}
+          {lp2Lit && <polygon points="1014,407 1024,412 1014,417" fill={backup === 2 ? 'var(--net-backup)' : 'var(--net-vb)'} />}
 
           {/* Live Inline Branch Current Badges */}
           {hasTelemetry && (
@@ -584,155 +775,199 @@ export const CircuitStage = memo(function CircuitStage({
             <g>
               {backup === 1
                 ? <polygon points="979,240 984,230 989,240" fill="var(--net-backup)" />
-                : <polygon points="1005,360 1010,370 1015,360" fill="var(--net-backup)" />}
-              <rect x="950" y="290" width="90" height="22" rx="4" fill="var(--cad-box)" stroke="var(--net-backup)" strokeWidth="1.4" />
-              <text x="995" y="305" textAnchor="middle" className="sch-rail-tag net-backup" style={{ fontSize: '9.5px' }}>
+                : <polygon points="1003,360 1008,370 1013,360" fill="var(--net-backup)" />}
+              <rect x="948" y="290" width="90" height="22" rx="4" fill="var(--cad-box)" stroke="var(--net-backup)" strokeWidth="1.4" />
+              <text x="993" y="305" textAnchor="middle" className="sch-rail-tag net-backup" style={{ fontSize: '9.5px' }}>
                 {backup === 1 ? 'BACKUP ↑ LP1' : 'BACKUP ↓ LP2'}
               </text>
             </g>
           )}
 
-          {/* ================= 5. STRUCTURED HARDWARE CARDS (ALIGNED GRID) ================= */}
+          {/* ================= 5. STRUCTURED HARDWARE CARDS (1:1 BOARD FIDELITY) ================= */}
           {/* BT1 Battery Pack Card */}
           <g className={`sch-interactive${activeData?.id === 'BT1' ? ' is-active' : ''}`} data-component="BT1" role="button" tabIndex={0} aria-label="BT1 Battery Pack" {...hoverComp('BT1')}>
-            <rect className="sch-box" x="84" y="72" width="160" height="82" rx="7" />
-            <rect className="sch-card-head" x="85" y="73" width="158" height="22" rx="6" />
-            <line className="sch-card-divider" x1="84" y1="95" x2="244" y2="95" />
-            <text className="sch-id" x="94" y="88">BT1 · BATTERY</text>
+            <rect className="sch-box" x="92" y="72" width="152" height="82" rx="7" />
+            <rect className="sch-card-head" x="93" y="73" width="150" height="22" rx="6" />
+            <line className="sch-card-divider" x1="92" y1="95" x2="244" y2="95" />
+            <text className="sch-id" x="102" y="88">BT1 · BATTERY</text>
             <text className="sch-badge-text" x="234" y="88" textAnchor="end" fill="var(--net-vb)">11.1 V</text>
 
-            {/* Clean Cell Symbol inside left of BT1 body */}
-            <line className="sch-sym" x1="104" y1="108" x2="136" y2="108" strokeWidth="2" />
-            <line className="sch-sym" x1="111" y1="116" x2="129" y2="116" strokeWidth="3.2" />
-            <line className="sch-sym" x1="104" y1="124" x2="136" y2="124" strokeWidth="2" />
-            <line className="sch-sym" x1="111" y1="132" x2="129" y2="132" strokeWidth="3.2" />
-            <line className="sch-sym" x1="104" y1="140" x2="136" y2="140" strokeWidth="2" />
-            <line className="sch-sym" x1="111" y1="148" x2="129" y2="148" strokeWidth="3.2" />
-            <text className="sch-pin-label" x="93" y="111" fill="var(--net-vb)">+</text>
-            <text className="sch-pin-label" x="93" y="140">−</text>
+            <line className="sch-sym" x1="112" y1="108" x2="144" y2="108" strokeWidth="2" />
+            <line className="sch-sym" x1="119" y1="116" x2="137" y2="116" strokeWidth="3.2" />
+            <line className="sch-sym" x1="112" y1="124" x2="144" y2="124" strokeWidth="2" />
+            <line className="sch-sym" x1="119" y1="132" x2="137" y2="132" strokeWidth="3.2" />
+            <line className="sch-sym" x1="112" y1="140" x2="144" y2="140" strokeWidth="2" />
+            <line className="sch-sym" x1="119" y1="148" x2="137" y2="148" strokeWidth="3.2" />
+            <text className="sch-pin-label" x="100" y="111" fill="var(--net-vb)">+</text>
+            <text className="sch-pin-label" x="100" y="140">−</text>
 
-            <text className="sch-title" x="150" y="120">3×18650 Pack</text>
-            <text className="sch-sub" x="150" y="137">1200 mAh</text>
+            <text className="sch-title" x="156" y="120">3×18650 Pack</text>
+            <text className="sch-sub" x="156" y="137">1200 mAh</text>
           </g>
 
-          {/* SW1 Main Switch */}
-          <g className={`sch-interactive${activeData?.id === 'SW1' ? ' is-active' : ''}`} data-component="SW1" role="button" tabIndex={0} aria-label="SW1 Rocker Switch" {...hoverComp('SW1')}>
-            <rect x="160" y="14" width="76" height="40" rx="5" fill="transparent" />
-            <line x1="168" y1="40" x2="228" y2="36" stroke="var(--net-vb)" strokeWidth="2.8" strokeLinecap="round" />
-            <text className="sch-pin-label" x="198" y="25" textAnchor="middle">SW1 · ON</text>
+          {/* SW1 KCD1 Rocker Switch Housing (Visibly Open when Standby / Closed when Active) */}
+          <g className={`sch-interactive${activeData?.id === 'SW1' ? ' is-active' : ''}`} data-component="SW1" role="button" tabIndex={0} aria-label="SW1 Main Rocker Switch" {...hoverComp('SW1')}>
+            <rect className="sch-box" x="158" y="29" width="80" height="21" rx="5" />
+            <line
+              x1="168"
+              y1="40"
+              x2={hasTelemetry ? '228' : '222'}
+              y2={hasTelemetry ? '38' : '25'}
+              stroke={hasTelemetry ? 'var(--net-vb)' : 'var(--cad-muted)'}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+            />
+            <text className="sch-pin-label" x="198" y="21" textAnchor="middle" style={{ fill: hasTelemetry ? 'var(--net-vb)' : 'var(--cad-muted)' }}>
+              {hasTelemetry ? 'SW1 · KCD1 ON' : 'SW1 · OFF'}
+            </text>
           </g>
 
-          {/* U1 LM2596 Buck Converter Card (Aligned on Supply Row) */}
+          {/* U1 LM2596 Buck Converter Card (Explicit IN+ / OUT+ / Shared GND) */}
           <g className={`sch-interactive${activeData?.id === 'U1' ? ' is-active' : ''}`} data-component="U1" role="button" tabIndex={0} aria-label="U1 LM2596 Buck Converter" {...hoverComp('U1')}>
-            <rect className="sch-box" x="262" y="72" width="144" height="82" rx="7" />
-            <rect className="sch-card-head" x="263" y="73" width="142" height="22" rx="6" />
-            <line className="sch-card-divider" x1="262" y1="95" x2="406" y2="95" />
-            <text className="sch-id" x="272" y="88">U1 · LM2596</text>
-            <text className="sch-badge-text" x="396" y="88" textAnchor="end" fill="var(--net-5v)">BUCK 5V</text>
+            <rect className="sch-box" x="258" y="72" width="148" height="82" rx="7" />
+            <rect className="sch-card-head" x="259" y="73" width="146" height="22" rx="6" />
+            <line className="sch-card-divider" x1="258" y1="95" x2="406" y2="95" />
+            <text className="sch-id" x="268" y="88">U1 · LM2596</text>
+            <text className="sch-badge-text" x="396" y="88" textAnchor="end" fill={hasTelemetry ? 'var(--net-5v)' : 'var(--cad-muted)'}>
+              {hasTelemetry ? 'BUCK 5V' : 'OFF'}
+            </text>
 
-            <path className="sch-sym" d="M276 118q5 -7 10 0q5 -7 10 0q5 -7 10 0" />
-            <text className="sch-title" x="316" y="121">5.0 V · 3 A</text>
-            <text className="sch-sub" x="274" y="141">11.1 V IN → +5V OUT</text>
+            <text className="sch-pin-label" x="334" y="106" textAnchor="middle" style={{ fontSize: '9px' }}>IN+</text>
+            <text className="sch-pin-label" x="398" y="117" textAnchor="end" style={{ fontSize: '9px' }}>OUT+</text>
+            <path className="sch-sym" d="M270 120q5 -7 10 0q5 -7 10 0q5 -7 10 0" />
+            <text className="sch-title" x="308" y="124">5.0 V · 3 A</text>
+            <text className="sch-sub" x="334" y="143" textAnchor="middle">IN− / OUT− (GND)</text>
           </g>
 
-          {/* RV1 & RV2 Potentiometer Cards (Strictly Aligned in Col 1) */}
+          {/* RV1 & RV2 Potentiometer Cards */}
           {[0, 1].map((idx) => {
             const id = idx === 0 ? 'RV1' : 'RV2';
-            const y = idx === 0 ? 180 : 284;
+            const y = idx === 0 ? 186 : 288;
             const amps = idx === 0 ? telemetry?.b1 : telemetry?.b2;
             const over = amps !== undefined && amps > 3;
             const angle = -130 + 52 * (amps ?? 0);
             return (
               <g key={id} className={`sch-interactive${activeData?.id === id ? ' is-active' : ''}`} data-component={id} role="button" tabIndex={0} aria-label={`${id} Potentiometer`} {...hoverComp(id)}>
-                <rect className="sch-box" x="84" y={y} width="190" height="82" rx="7" />
-                <rect className="sch-card-head" x="85" y={y + 1} width="188" height="22" rx="6" />
-                <line className="sch-card-divider" x1="84" y1={y + 23} x2="274" y2={y + 23} />
-                <text className="sch-id" x="94" y={y + 16}>{id} · POT {idx + 1}</text>
-                <text className="sch-badge-text" x="264" y={y + 16} textAnchor="end" fill="var(--cad-muted)">10 kΩ</text>
+                <rect className="sch-box" x="92" y={y} width="184" height="82" rx="7" />
+                <rect className="sch-card-head" x="93" y={y + 1} width="182" height="22" rx="6" />
+                <line className="sch-card-divider" x1="92" y1={y + 23} x2="276" y2={y + 23} />
+                <text className="sch-id" x="102" y={y + 16}>{id} · POT {idx + 1}</text>
+                <text className="sch-badge-text" x="266" y={y + 16} textAnchor="end" fill="var(--cad-muted)">10 kΩ</text>
 
-                <text className="sch-title" x="94" y={y + 41}>Branch {idx + 1} Load</text>
-                <text className="sch-sub" x="94" y={y + 57} style={{ fill: over ? 'var(--net-fault)' : amps !== undefined ? 'var(--cad-ink)' : undefined, fontWeight: 700 }}>
+                <text className="sch-title" x="102" y={y + 41}>Branch {idx + 1} Load</text>
+                <text className="sch-sub" x="102" y={y + 57} style={{ fill: over ? 'var(--net-fault)' : amps !== undefined ? 'var(--cad-ink)' : undefined, fontWeight: 700 }}>
                   {amps === undefined ? '0–5.00 A range' : `${amps.toFixed(2)} A`}
                 </text>
-                <text className="sch-pin-label" x="94" y={y + 72}>0–5 V → A{idx}</text>
+                <text className="sch-pin-label" x="102" y={y + 72}>0–5 V → A{idx}</text>
 
-                <circle className="pot-dial" cx="238" cy={y + 51} r="18" />
-                <path d={`M ${238 + 18 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 26) * Math.PI / 180)} A 18 18 0 0 1 ${238 + 18 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 130) * Math.PI / 180)}`}
-                  fill="none" stroke="var(--net-fault)" strokeWidth="2.6" opacity="0.85" />
-                <path className="pot-needle" d={`M238 ${y + 51}v-13`} transform={`rotate(${angle} 238 ${y + 51})`} />
-                <circle cx="238" cy={y + 51} r="2.8" fill="var(--cad-ink)" />
+                <circle className="pot-dial" cx="242" cy={y + 51} r="18" />
+                <path d={`M ${242 + 18 * Math.cos((-90 + 26) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 26) * Math.PI / 180)} A 18 18 0 0 1 ${242 + 18 * Math.cos((-90 + 130) * Math.PI / 180)} ${y + 51 + 18 * Math.sin((-90 + 130) * Math.PI / 180)}`}
+                  fill="none" stroke="var(--net-fault)" strokeWidth="2.6" opacity={hasTelemetry ? 0.85 : 0.22} />
+                <path
+                  className="pot-needle"
+                  d={`M242 ${y + 51}v-13`}
+                  style={{ stroke: hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)' }}
+                  transform={`rotate(${angle} 242 ${y + 51})`}
+                />
+                <circle cx="242" cy={y + 51} r="2.8" fill={hasTelemetry ? 'var(--cad-ink)' : 'var(--cad-muted)'} />
               </g>
             );
           })}
 
-          {/* LCD1 16x2 Display Card (Aligned in Col 1) */}
+          {/* LCD1 16x2 Display Card with PCF8574 I2C Backpack Pinout */}
           <g className={`sch-interactive${activeData?.id === 'LCD1' ? ' is-active' : ''}`} data-component="LCD1" role="button" tabIndex={0} aria-label="LCD1 16x2 I2C Display" {...hoverComp('LCD1')}>
-            <rect className="sch-box" x="84" y="388" width="190" height="96" rx="7" />
-            <rect className="sch-card-head" x="85" y="389" width="188" height="22" rx="6" />
-            <line className="sch-card-divider" x1="84" y1="411" x2="274" y2="411" />
-            <text className="sch-id" x="94" y="404">LCD1 · 16×2 I²C</text>
-            <text className="sch-badge-text" x="264" y="404" textAnchor="end" fill="var(--net-signal)">0x27</text>
+            <rect className="sch-box" x="92" y="390" width="184" height="98" rx="7" />
+            <rect className="sch-card-head" x="93" y="391" width="182" height="22" rx="6" />
+            <line className="sch-card-divider" x1="92" y1="413" x2="276" y2="413" />
+            <text className="sch-id" x="102" y="406">LCD1 · 16×2 I²C</text>
+            <text className="sch-badge-text" x="266" y="406" textAnchor="end" fill={hasTelemetry ? 'var(--net-signal)' : 'var(--cad-muted)'}>0x27</text>
 
-            <rect x="94" y="418" width="170" height="56" rx="4" fill="#0f2c75" stroke="#2563eb" strokeWidth="1.4" />
-            <text x="102" y="440" fill="#bae6fd" fontFamily="var(--mono)" fontSize="11.5" fontWeight="600">{lcd1.slice(0, 16)}</text>
-            <text x="102" y="460" fill="#bae6fd" fontFamily="var(--mono)" fontSize="11.5" fontWeight="600">{lcd2.slice(0, 16)}</text>
+            <rect
+              x="102"
+              y="420"
+              width="144"
+              height="58"
+              rx="4"
+              fill={hasTelemetry ? '#0f2c75' : 'var(--cad-box-subtle)'}
+              stroke={hasTelemetry ? '#2563eb' : 'var(--cad-stroke)'}
+              strokeWidth="1.4"
+            />
+            <text x="109" y="443" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
+              {hasTelemetry ? lcd1.slice(0, 16) : 'LCD UNPOWERED'}
+            </text>
+            <text x="109" y="463" fill={hasTelemetry ? '#bae6fd' : 'var(--cad-muted)'} fontFamily="var(--mono)" fontSize="10.5" fontWeight="600">
+              {hasTelemetry ? lcd2.slice(0, 16) : 'SWITCH SW1 OFF'}
+            </text>
+            <text className="sch-pin-label" x="270" y="427" textAnchor="end" style={{ fontSize: '9px' }}>SDA</text>
+            <text className="sch-pin-label" x="270" y="457" textAnchor="end" style={{ fontSize: '9px' }}>SCL</text>
           </g>
 
-          {/* S1 Reset Card (Dashed Optional Placeholder Aligned in Col 1) */}
-          <g className={`sch-interactive${activeData?.id === 'S1' ? ' is-active' : ''}`} data-component="S1" role="button" tabIndex={0} aria-label="S1 Reset Button (Not Fitted)" {...hoverComp('S1')}>
-            <rect className="sch-box-dashed" x="84" y="508" width="190" height="60" rx="7" />
-            <line x1="98" y1="540" x2="118" y2="540" stroke="var(--cad-muted)" strokeWidth="1.8" />
-            <line x1="142" y1="540" x2="160" y2="540" stroke="var(--cad-muted)" strokeWidth="1.8" />
-            <circle cx="118" cy="540" r="2.6" fill="var(--cad-muted)" />
-            <circle cx="142" cy="540" r="2.6" fill="var(--cad-muted)" />
-            <line x1="116" y1="530" x2="144" y2="530" stroke="var(--cad-muted)" strokeWidth="2.2" />
-            <line x1="130" y1="523" x2="130" y2="530" stroke="var(--cad-muted)" strokeWidth="2" />
-            <text className="sch-id" x="170" y="534" style={{ fontSize: '11.5px', fill: 'var(--cad-secondary)' }}>S1 · RESET</text>
-            <text className="sch-sub" x="170" y="550">Not fitted · Pin D2</text>
-          </g>
-
-          {/* ================= 6. ARDUINO UNO (COLUMN 2 — ALIGNED HEADER & PINS) ================= */}
+          {/* ================= 6. ARDUINO UNO (U2 — REAL HARDWARE CONTROLS + UNUSED PINS) ================= */}
           <g className={`sch-interactive${activeData?.id === 'U2' ? ' is-active' : ''}`} data-component="U2" role="button" tabIndex={0} aria-label="U2 Arduino Uno" {...hoverComp('U2')}>
             <rect className="sch-box" x="420" y="148" width="204" height="366" rx="8" />
             <rect className="sch-card-head" x="421" y="149" width="202" height="24" rx="7" />
             <line className="sch-card-divider" x1="420" y1="173" x2="624" y2="173" />
-            <rect x="412" y="182" width="14" height="22" rx="2" fill="#475569" stroke="#94a3b8" strokeWidth="1" />
+
+            {/* Real USB-B Port (Unplugged in battery mode) + Barrel Jack (Unplugged via VIN) */}
+            <rect x="410" y="182" width="16" height="24" rx="2" fill="#475569" stroke="#94a3b8" strokeWidth="1" />
+            <rect x="444" y="142" width="22" height="12" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
 
             <text className="sch-id" x="432" y="165">U2 · ARDUINO UNO</text>
             <text className="sch-badge-text" x="614" y="165" textAnchor="end" fill="var(--net-signal)">5V LOGIC</text>
+
+            {/* Built-in ON Green Power LED (Cleanly spaced away from VIN & D4) */}
+            <circle cx="584" cy="218" r="3.6" fill={hasTelemetry ? 'var(--net-5v)' : 'var(--cad-divider)'} />
+            <text className="sch-pin-label" x="576" y="221" textAnchor="end" style={{ fontSize: '9px' }}>ON</text>
 
             <text className="sch-pin-label" x="522" y="191" textAnchor="middle">VIN (+VB)</text>
             <text className="sch-title" x="522" y="218" textAnchor="middle">ATmega328P</text>
             <text className="sch-sub" x="522" y="234" textAnchor="middle">Trip &gt;3.00 A · 1.0 s</text>
 
-            <rect x="498" y="260" width="48" height="100" rx="4" fill="#0d1522" stroke="#2d3f59" strokeWidth="1.2" />
-            <path d="M516 260a6 6 0 0 0 12 0" fill="none" stroke="#475569" strokeWidth="1.2" />
+            {/* DIP Package */}
+            <rect x="498" y="260" width="48" height="100" rx="4" fill="var(--cad-box-subtle)" stroke="var(--cad-stroke)" strokeWidth="1.2" />
+            <path d="M516 260a6 6 0 0 0 12 0" fill="none" stroke="var(--cad-stroke)" strokeWidth="1.2" />
             {[0, 1, 2, 3, 4, 5, 6].map((pinIdx) => (
               <g key={pinIdx}>
-                <rect x="492" y={272 + pinIdx * 12} width="6" height="4" fill="#64748b" />
-                <rect x="546" y={272 + pinIdx * 12} width="6" height="4" fill="#64748b" />
+                <rect x="492" y={272 + pinIdx * 12} width="6" height="4" fill="var(--cad-muted)" />
+                <rect x="546" y={272 + pinIdx * 12} width="6" height="4" fill="var(--cad-muted)" />
               </g>
             ))}
-            <text x="522" y="312" textAnchor="middle" fill="#64748b" fontFamily="var(--sans)" fontSize="8.5" fontWeight="700" transform="rotate(-90 522 312)">ATMEGA328P</text>
+            <text x="522" y="312" textAnchor="middle" fill="var(--cad-muted)" fontFamily="var(--sans)" fontSize="8.5" fontWeight="600" letterSpacing="0.06em" transform="rotate(-90 522 312)">ATMEGA328P</text>
 
-            <circle cx="566" cy="466" r="3.6" fill={hasTelemetry ? 'var(--net-backup)' : '#334155'} />
+            {/* Built-in TX Activity LED */}
+            <circle cx="566" cy="466" r="3.6" fill={hasTelemetry ? 'var(--net-backup)' : 'var(--cad-divider)'} />
             <text className="sch-pin-label" x="558" y="469" textAnchor="end" style={{ fontSize: '9px' }}>TX</text>
 
             <text className="sch-pin-label" x="522" y="504" textAnchor="middle">GND</text>
 
-            <text className="sch-pin-label" x="432" y="228">A0 (I1)</text>
+            <text className="sch-pin-label" x="432" y="230">A0 (I1)</text>
             <text className="sch-pin-label" x="432" y="332">A1 (I2)</text>
             <text className="sch-pin-label" x="432" y="428">A4 SDA</text>
             <text className="sch-pin-label" x="432" y="458">A5 SCL</text>
-            <text className="sch-pin-label" x="432" y="494">D2 RST</text>
+            <text className="sch-pin-label" x="432" y="497">D2 Soft RST</text>
 
             <text className="sch-pin-label" x="610" y="190" textAnchor="end">D4 (K1)</text>
             <text className="sch-pin-label" x="610" y="300" textAnchor="end">D6 (K3)</text>
             <text className="sch-pin-label" x="610" y="410" textAnchor="end">D5 (K2)</text>
-            <text className="sch-pin-label" x="610" y="490" textAnchor="end">D11 TX</text>
+            <text className="sch-pin-label" x="610" y="454" textAnchor="end">D10 (RX)</text>
+            <text className="sch-pin-label" x="610" y="494" textAnchor="end">D11 TX</text>
           </g>
 
-          {/* ================= 7. RELAY MODULES (COLUMN 3 — HEADER BAND + RIGHT CONTACT BAY) ================= */}
+          {/* On-Board Physical Arduino MCU Reset Pushbutton (Separate Interactive Hit Target) */}
+          <g
+            className={`sch-interactive${activeData?.id === 'U2.RST' ? ' is-active' : ''}`}
+            data-component="U2.RST"
+            role="button"
+            tabIndex={0}
+            aria-label="Arduino On-Board Reset Pushbutton"
+            {...hoverComp('U2.RST')}
+          >
+            <rect className="sch-box" x="436" y="182" width="32" height="22" rx="4" />
+            <circle cx="452" cy="193" r="5" fill="#e2e8f0" stroke="#475569" strokeWidth="1.3" />
+            <text className="sch-sub" x="452" y="214" textAnchor="middle" style={{ fontSize: '8.5px', fontWeight: 600 }}>RST</text>
+          </g>
+
+          {/* ================= 7. RELAY MODULES (COLUMN 3 — PWR & IN LEDS + N/C MARKERS) ================= */}
           {([
             { id: 'K1', branch: 1, top: 136, closed: k1Closed, pin: 'D4', amps: backup === 2 ? b1 + b2 : b1, sparkKey: sparkKeys[0] },
             { id: 'K2', branch: 2, top: 356, closed: k2Closed, pin: 'D5', amps: backup === 1 ? b1 + b2 : b2, sparkKey: sparkKeys[1] },
@@ -761,29 +996,31 @@ export const CircuitStage = memo(function CircuitStage({
                 <text className="sch-pin-label" x="728" y={top + 53}>IN</text>
                 <text className="sch-pin-label" x="728" y={top + 77}>GND</text>
 
-                {/* Electromagnetic Coil Symbol */}
-                <rect x="758" y={top + 39} width="15" height="32" rx="3" fill="var(--cad-bg)" stroke={coilColor} strokeWidth="1.5" />
-                <path d={`M760 ${top + 47}h11 M760 ${top + 55}h11 M760 ${top + 63}h11`} stroke={coilColor} strokeWidth="1.5" />
-                <line x1="774" y1={yCom} x2="872" y2={yCom} stroke={coilColor} strokeWidth="1.3" strokeDasharray="3 3" opacity="0.6" />
+                {/* Electromagnetic Coil + Real HW-307 PWR & IN Status LEDs */}
+                <rect x="758" y={top + 35} width="15" height="30" rx="3" fill="var(--cad-bg)" stroke={coilColor} strokeWidth="1.5" />
+                <path d={`M760 ${top + 43}h11 M760 ${top + 50}h11 M760 ${top + 57}h11`} stroke={coilColor} strokeWidth="1.5" />
+                <circle cx="761" cy={top + 75} r="2.6" fill={hasTelemetry ? 'var(--net-5v)' : 'var(--cad-divider)'} />
+                <circle cx="770" cy={top + 75} r="2.6" fill={closed === true ? 'var(--net-vb)' : closed === false ? 'var(--net-fault)' : 'var(--cad-divider)'} />
+                <line x1="774" y1={yCom} x2="870" y2={yCom} stroke={coilColor} strokeWidth="1.1" strokeDasharray="2 3" opacity="0.55" />
 
-                <text className="sch-sub" x="784" y={top + 48}>Board #{branch}</text>
-                <text className="sch-sub" x="784" y={top + 66}>{closed === undefined ? `${pin}: —` : closed ? `${pin}: LOW` : `${pin}: HIGH`}</text>
+                <text className="sch-sub" x="784" y={top + 43}>Board #{branch}</text>
+                <text className="sch-sub" x="784" y={top + 76}>{closed === undefined ? `${pin}: —` : closed ? `${pin}: LOW` : `${pin}: HIGH`}</text>
 
-                {/* Right Contact Bay */}
-                <text className="sch-pin-label" x="885" y={yNo + 3} textAnchor="end">NO</text>
-                <text className="sch-pin-label" x="885" y={yNc + 3} textAnchor="end">NC</text>
-                <text className="sch-pin-label" x="937" y={yCom - 10} textAnchor="end">COM</text>
+                {/* Right Contact Bay + Unused NC Marker */}
+                <text className="sch-pin-label" x="884" y={yNo + 3} textAnchor="end">NO</text>
+                <text className="sch-pin-label" x="884" y={yNc + 3} textAnchor="end">NC ×</text>
+                <text className="sch-pin-label" x="936" y={yCom - 13} textAnchor="end">COM</text>
 
                 <path
-                  className={`relay-arm ${closed === false ? 'open' : 'closed'}`}
-                  style={{ transformOrigin: `944px ${yCom}px`, transform: `rotate(${closed === true ? '22deg' : '-22deg'})` }}
+                  className={`relay-arm ${closed === true ? 'closed' : closed === false ? 'open' : 'standby'}`}
+                  style={{ transformOrigin: `944px ${yCom}px`, transform: `rotate(${closed === true ? '19deg' : '-22deg'})` }}
                   d={`M944 ${yCom}h-50`}
                 />
                 {closed === true && (
                   <path
                     d={`M896 ${yNo} L944 ${yCom}`}
                     className="wire-flow"
-                    style={{ stroke: '#fef08a', strokeWidth: 3.4, animationDuration: duration }}
+                    style={{ animationDuration: duration }}
                   />
                 )}
                 {sparkKey > 0 && closed === false && (
@@ -812,16 +1049,18 @@ export const CircuitStage = memo(function CircuitStage({
             <text className="sch-pin-label" x="728" y="299">IN</text>
             <text className="sch-pin-label" x="728" y="323">GND</text>
 
-            <rect x="758" y="285" width="15" height="32" rx="3" fill="var(--cad-bg)" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.5" />
-            <path d="M760 293h11 M760 301h11 M760 309h11" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.5" />
-            <line x1="774" y1="301" x2="872" y2="301" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.3" strokeDasharray="3 3" opacity="0.6" />
+            <rect x="758" y="281" width="15" height="30" rx="3" fill="var(--cad-bg)" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.5" />
+            <path d="M760 289h11 M760 296h11 M760 303h11" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.5" />
+            <circle cx="761" cy="321" r="2.6" fill={hasTelemetry ? 'var(--net-5v)' : 'var(--cad-divider)'} />
+            <circle cx="770" cy="321" r="2.6" fill={k3Closed ? 'var(--net-backup)' : 'var(--cad-divider)'} />
+            <line x1="774" y1="302" x2="870" y2="302" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off-ink)'} strokeWidth="1.1" strokeDasharray="2 3" opacity="0.55" />
 
-            <text className="sch-sub" x="784" y="294">Board: BACK UP</text>
-            <text className="sch-sub" x="784" y="312">{k3Closed === undefined ? 'D6: —' : k3Closed ? 'D6: LOW' : 'D6: HIGH'}</text>
+            <text className="sch-sub" x="784" y="289">Board: BACK UP</text>
+            <text className="sch-sub" x="784" y="322">{k3Closed === undefined ? 'D6: —' : k3Closed ? 'D6: LOW' : 'D6: HIGH'}</text>
 
             <text className="sch-pin-label" x="937" y="277" textAnchor="end">COM</text>
             <text className="sch-pin-label" x="937" y="331" textAnchor="end">NO</text>
-            <text className="sch-pin-label" x="886" y="329" textAnchor="middle">NC</text>
+            <text className="sch-pin-label" x="886" y="329" textAnchor="middle">NC ×</text>
             <line x1="912" y1="282" x2="944" y2="282" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off)'} strokeWidth="2.5" />
             <line x1="912" y1="320" x2="944" y2="320" stroke={k3Closed ? 'var(--net-backup)' : 'var(--net-off)'} strokeWidth="2.5" />
             <path
@@ -831,7 +1070,7 @@ export const CircuitStage = memo(function CircuitStage({
             />
           </g>
 
-          {/* ================= 8. STRUCTURED COB LED MODULES (COLUMN 4) ================= */}
+          {/* ================= 8. STRUCTURED COB LED MODULES (COLUMN 4 -> CLOSED GND BUS) ================= */}
           {[1, 2].map((branch) => {
             const id = `LP${branch}`;
             const top = branch === 1 ? 148 : 368;
@@ -845,120 +1084,132 @@ export const CircuitStage = memo(function CircuitStage({
               <g key={id} className={`sch-interactive${activeData?.id === id ? ' is-active' : ''}`}
                 data-component={id} role="button" tabIndex={0} aria-label={`${id} Branch ${branch} Lamp`}
                 {...hoverComp(id)}>
-                <rect className="sch-box" x="1044" y={top} width="92" height="88" rx="7" />
-                <rect className="sch-card-head" x="1045" y={top + 1} width="90" height="22" rx="6" />
-                <line className="sch-card-divider" x1="1044" y1={top + 23} x2="1136" y2={top + 23} />
-                <text className="sch-id" x="1053" y={top + 16}>{id}</text>
-                <text className="sch-badge-text" x="1127" y={top + 16} textAnchor="end" fill={statusColor}>{statusLabel}</text>
+                <rect className="sch-box" x="1032" y={top} width="86" height="88" rx="7" />
+                <rect className="sch-card-head" x="1033" y={top + 1} width="84" height="22" rx="6" />
+                <line className="sch-card-divider" x1="1032" y1={top + 23} x2="1118" y2={top + 23} />
+                <text className="sch-id" x="1041" y={top + 16}>{id}</text>
+                <text className="sch-badge-text" x="1110" y={top + 16} textAnchor="end" fill={statusColor}>{statusLabel}</text>
 
                 <rect
-                  x="1068"
+                  x="1053"
                   y={cy - 22}
                   width="44"
                   height="44"
                   rx="6"
-                  fill={lit ? '#f8fafc' : '#263449'}
+                  fill={lit ? '#fefce8' : 'var(--cad-box-subtle)'}
                   stroke={viaBackup ? 'var(--net-backup)' : lit ? 'var(--net-vb)' : 'var(--cad-stroke)'}
                   strokeWidth={lit ? '2' : '1.4'}
                 />
-                <circle cx="1074" cy={cy - 16} r="1.8" fill="#94a3b8" />
-                <circle cx="1106" cy={cy + 16} r="1.8" fill="#94a3b8" />
-                <circle cx="1090" cy={cy} r="14" className={`lamp-circle ${viaBackup ? 'backup-lit' : lit ? 'lit' : ''}`} />
+                <circle cx="1059" cy={cy - 16} r="1.8" fill="#94a3b8" />
+                <circle cx="1091" cy={cy + 16} r="1.8" fill="#94a3b8" />
+                <circle cx="1075" cy={cy} r="14" className={`lamp-circle ${viaBackup ? 'backup-lit' : lit ? 'lit' : ''}`} />
+                <text className="sch-pin-label" x="1040" y={cy - 10} style={{ fontSize: '9px' }}>+</text>
+                <text className="sch-pin-label" x="1112" y={cy - 10} textAnchor="end" style={{ fontSize: '9px' }}>−</text>
               </g>
             );
           })}
 
-          {/* ================= 9. BOTTOM TELEMETRY BAY (DIVIDER + HC-05 BLUETOOTH) ================= */}
+          {/* ================= 9. BOTTOM TELEMETRY BAY (DIVIDER + 6-PIN HC-05 BLUETOOTH) ================= */}
           <g className={`sch-interactive${activeData?.id === 'R1' ? ' is-active' : ''}`} data-component="R1" role="button" tabIndex={0} aria-label="R1 1k Ohm Resistor" {...hoverComp('R1')}>
-            <rect x="672" y="514" width="68" height="44" fill="transparent" />
-            <path className="sch-sym" d="M676 542h6l4-8l6 16l6-16l6 16l6-16l4 8h22" stroke="var(--net-signal)" />
-            <text className="sch-pin-label" x="706" y="518" textAnchor="middle">R1 · 1 kΩ</text>
+            <rect x="668" y="520" width="62" height="44" fill="transparent" />
+            <path className="sch-sym" d="M672 548h5l4-7l5 14l5-14l5 14l5-14l4 7h19" stroke={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} />
+            <text className="sch-pin-label" x="699" y="526" textAnchor="middle">R1 · 1 kΩ</text>
           </g>
 
           <g className={`sch-interactive${activeData?.id === 'R2' ? ' is-active' : ''}`} data-component="R2" role="button" tabIndex={0} aria-label="R2 2k Ohm Resistor" {...hoverComp('R2')}>
-            <rect x="742" y="548" width="44" height="48" fill="transparent" />
-            <path className="sch-sym" d="M766 552v5l-7 3l14 5l-14 5l14 5l-14 5l7 3v9" stroke="var(--net-signal)" />
-            <text className="sch-pin-label" x="752" y="576" textAnchor="end">R2 · 2 kΩ</text>
+            <rect x="732" y="552" width="44" height="42" fill="transparent" />
+            <path className="sch-sym" d="M754 555v4l-6 3l12 4.5l-12 4.5l12 4.5l-12 4.5l6 3v7" stroke={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} />
+            <text className="sch-pin-label" x="742" y="578" textAnchor="end">R2 · 2 kΩ</text>
           </g>
 
           <g className={`sch-interactive${activeData?.id === 'HC-05' ? ' is-active' : ''}`} data-component="HC-05" role="button" tabIndex={0} aria-label="HC-05 Bluetooth Module" {...hoverComp('HC-05')}>
-            <rect className="sch-box" x="862" y="492" width="176" height="94" rx="7" />
-            <rect className="sch-card-head" x="863" y="493" width="174" height="22" rx="6" />
-            <line className="sch-card-divider" x1="862" y1="515" x2="1038" y2="515" />
+            <rect className="sch-box" x="842" y="484" width="170" height="100" rx="7" />
+            <rect className="sch-card-head" x="843" y="485" width="168" height="22" rx="6" />
+            <line className="sch-card-divider" x1="842" y1="507" x2="1012" y2="507" />
 
-            <text className="sch-id" x="872" y="508">HC-05 · SPP</text>
-            <circle cx="1010" cy="504" r="3.6" fill={hasTelemetry ? 'var(--net-backup)' : 'var(--net-off)'} />
-            <text className="sch-badge-text" x="1030" y="508" textAnchor="end" fill={hasTelemetry ? 'var(--net-backup)' : 'var(--cad-muted)'}>BT</text>
+            <text className="sch-id" x="852" y="500">HC-05 · SPP</text>
+            <circle cx="984" cy="496" r="3.6" fill={hasTelemetry ? 'var(--net-backup)' : 'var(--net-off)'} />
+            <text className="sch-badge-text" x="1004" y="500" textAnchor="end" fill={hasTelemetry ? 'var(--net-backup)' : 'var(--cad-muted)'}>BT</text>
 
-            {/* Left Pin Labels Cleanly Aligned Inside HC-05 */}
-            <text className="sch-pin-label" x="870" y="527">VCC</text>
-            <text className="sch-pin-label" x="870" y="545">RXD</text>
-            <text className="sch-pin-label" x="870" y="567">TXD</text>
+            {/* Real 6-pin header showing connected + unused N/C pins */}
+            <text className="sch-pin-label" x="850" y="520" style={{ fontSize: '9px' }}>EN</text>
+            <text className="sch-pin-label" x="850" y="536" style={{ fontSize: '9px' }}>VCC</text>
+            <text className="sch-pin-label" x="850" y="551" style={{ fontSize: '9px' }}>RXD</text>
+            <text className="sch-pin-label" x="850" y="566" style={{ fontSize: '9px' }}>TXD</text>
+            <text className="sch-pin-label" x="850" y="580" style={{ fontSize: '9px' }}>STATE</text>
 
-            {/* Module Specs & Antenna Trace Cleanly Right of Pins */}
-            <text className="sch-title" x="916" y="541">3.3 V · 9600 baud</text>
-            <text className="sch-sub" x="916" y="558">TXD not wired</text>
-            <text className="sch-pin-label" x="950" y="579" textAnchor="middle">GND</text>
-            <path d="M1012 526h14v7h-10v7h10v7h-10v7h14" fill="none" stroke="var(--net-signal)" strokeWidth="1.7" />
+            <text className="sch-title" x="898" y="542">3.3 V · 9600</text>
+            <text className="sch-sub" x="898" y="558">3 pins N/C</text>
+            <text className="sch-pin-label" x="932" y="578" textAnchor="middle" style={{ fontSize: '9px' }}>GND</text>
+            <path d="M986 520h14v7h-10v7h10v7h-10v7h14" fill="none" stroke={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} strokeWidth="1.7" />
           </g>
 
-          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1052 526q10 12 0 24" />
-          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1064 519q15 19 0 38" />
-          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1076 512q20 26 0 52" />
-          <text className="sch-sub" x="1096" y="537" style={{ fill: connection.kind === 'connected' ? 'var(--net-5v)' : connection.kind === 'demo' ? 'var(--net-signal)' : undefined, fontWeight: 700 }}>
+          {/* Unused HC-05 Pins (EN, TXD, STATE) */}
+          {[517, 563, 577].map((py) => (
+            <g key={py}>
+              <line x1="831" y1={py} x2="842" y2={py} stroke="var(--net-off)" strokeWidth="1.3" />
+              <path d={`M822 ${py - 4}l6 8m0-8l-6 8`} stroke="var(--net-fault)" strokeWidth="1.4" />
+            </g>
+          ))}
+
+          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1024 522q9 11 0 22" />
+          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1035 515q14 18 0 36" />
+          <path className={`rf-arc${hasTelemetry ? ' live' : ''}`} d="M1046 508q19 25 0 50" />
+          <text className="sch-sub" x="1064" y="533" style={{ fill: connection.kind === 'connected' ? 'var(--net-5v)' : connection.kind === 'demo' ? 'var(--net-signal)' : undefined, fontWeight: 700 }}>
             {connection.kind === 'connected' ? 'LIVE BT' : connection.kind === 'demo' ? 'DEMO' : '9600'}
           </text>
-          <text className="sch-pin-label" x="1096" y="551">-&gt; UI</text>
+          <text className="sch-pin-label" x="1064" y="547">-&gt; UI</text>
 
           {/* ================= 10. TERMINALS ================= */}
-          <Terminal id="BT1.+" x={120} y={72} netName="Battery +" voltage="11.1 V" tone={vbTone} netGroup="vb"
+          <Terminal id="BT1.+" x={128} y={72} netName="Battery +" voltage="11.1 V" tone={vbTone} netGroup="vb"
             liveText={hasTelemetry ? '11.1 V positive battery terminal.' : 'Battery positive terminal.'}
             plain="Positive terminal of the 3-cell 18650 pack." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="BT1.−" x={84} y={136} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd"
-            liveText="0 V common return." plain="Negative return of the battery pack." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="BT1.−" x={92} y={136} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd"
+            liveText="0 V common return tying BT1 −, U1 GND, and LP1/LP2 −." plain="Negative return of the battery pack." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="SW1.IN" x={168} y={40} netName="Battery +" voltage="11.1 V" tone={vbTone} netGroup="vb"
-            liveText="Switch input from BT1." plain="Battery power enters SW1 here." onInspect={inspect} onLeave={scheduleLeave} />
+            liveText="Switch input from BT1." plain="Battery power enters KCD1 switch SW1 here." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="SW1.OUT" x={228} y={40} netName="+VB" voltage="11.1 V" tone={vbTone} netGroup="vb"
             liveText={hasTelemetry ? 'Energized at 11.1 V.' : 'Switched +VB output.'}
             plain="Main switched 11.1 V bus feeding buck converter, Arduino VIN, and breakers." onInspect={inspect} onLeave={scheduleLeave} />
 
           <Terminal id="U1.IN+" x={334} y={72} netName="+VB" voltage="11.1 V" tone={vbTone} netGroup="vb"
             liveText="11.1 V buck input." plain="Battery voltage enters LM2596 here." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U1.GND" x={334} y={154} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd"
-            liveText="0 V ground pin." plain="Shared ground return for 5 V regulator." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U1.GND" x={334} y={154} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd"
+            liveText="Shared IN−/OUT− return joined to LED − and BT1 −." plain="LM2596 negative terminal where COB LED − and battery − connect on the board." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U1.OUT+" x={406} y={114} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v"
             liveText={hasTelemetry ? 'Steady +5V supply active.' : '5 V regulated output.'}
             plain="Supplies 5 V to pots, LCD, relay coils, and HC-05." onInspect={inspect} onLeave={scheduleLeave} />
 
-          <Terminal id="RV1.1" x={84} y={214} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V top reference." plain="Top leg of RV1." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="RV1.2" x={274} y={224} netName="RV1 Wiper -> A0" voltage="0–5 V" tone={sigTone} netGroup="rv1"
+          <Terminal id="RV1.1" x={92} y={214} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V top reference." plain="Top leg of RV1." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="RV1.2" x={276} y={226} netName="RV1 Wiper -> A0" voltage="0–5 V" tone={sigTone} netGroup="rv1"
             liveText={hasTelemetry ? `Sending ${b1.toFixed(2)} A scaled signal.` : 'Waiting.'} plain="Wiper output proportional to Branch 1 current." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="RV1.3" x={84} y={248} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V bottom leg." plain="Ground leg of RV1." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="RV1.3" x={92} y={248} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V bottom leg." plain="Ground leg of RV1." onInspect={inspect} onLeave={scheduleLeave} />
 
-          <Terminal id="RV2.1" x={84} y={318} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V top reference." plain="Top leg of RV2." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="RV2.2" x={274} y={328} netName="RV2 Wiper -> A1" voltage="0–5 V" tone={sigTone} netGroup="rv2"
+          <Terminal id="RV2.1" x={92} y={316} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V top reference." plain="Top leg of RV2." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="RV2.2" x={276} y={328} netName="RV2 Wiper -> A1" voltage="0–5 V" tone={sigTone} netGroup="rv2"
             liveText={hasTelemetry ? `Sending ${b2.toFixed(2)} A scaled signal.` : 'Waiting.'} plain="Wiper output proportional to Branch 2 current." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="RV2.3" x={84} y={352} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V bottom leg." plain="Ground leg of RV2." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="RV2.3" x={92} y={350} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V bottom leg." plain="Ground leg of RV2." onInspect={inspect} onLeave={scheduleLeave} />
 
-          <Terminal id="LCD1.VCC" x={84} y={422} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V LCD supply." plain="Powers LCD1." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LCD1.GND" x={84} y={464} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="LCD ground." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LCD1.SDA" x={274} y={424} netName="I²C SDA" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C text data." plain="Data wire from Arduino A4." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LCD1.SCL" x={274} y={454} netName="I²C SCL" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C clock." plain="Clock wire from Arduino A5." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LCD1.VCC" x={92} y={422} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V LCD supply." plain="Powers LCD1." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LCD1.GND" x={92} y={464} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="LCD ground." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LCD1.SDA" x={276} y={424} netName="I²C SDA" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C text data." plain="Data wire from Arduino A4." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LCD1.SCL" x={276} y={454} netName="I²C SCL" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C clock." plain="Clock wire from Arduino A5." onInspect={inspect} onLeave={scheduleLeave} />
 
-          <Terminal id="U2.DC" x={522} y={148} netName="+VB VIN" voltage="11.1 V" tone={vbTone} netGroup="vb" liveText="Arduino VIN supply." plain="11.1 V input to Arduino." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U2.GND" x={522} y={514} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V reference." plain="Arduino ground." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U2.A0" x={420} y={224} netName="Analog A0" voltage="0–5 V" tone={sigTone} netGroup="rv1" liveText={hasTelemetry ? `Reading I1 = ${b1.toFixed(2)} A.` : 'Awaiting RV1.'} plain="Reads Branch 1 dial." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.DC" x={522} y={148} netName="+VB VIN" voltage="11.1 V" tone={vbTone} netGroup="vb" liveText="Arduino VIN supply." plain="11.1 V input to Arduino VIN pin (barrel jack unused)." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.GND" x={522} y={514} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V reference." plain="Arduino ground pin tied to common GND return." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.A0" x={420} y={226} netName="Analog A0" voltage="0–5 V" tone={sigTone} netGroup="rv1" liveText={hasTelemetry ? `Reading I1 = ${b1.toFixed(2)} A.` : 'Awaiting RV1.'} plain="Reads Branch 1 dial." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.A1" x={420} y={328} netName="Analog A1" voltage="0–5 V" tone={sigTone} netGroup="rv2" liveText={hasTelemetry ? `Reading I2 = ${b2.toFixed(2)} A.` : 'Awaiting RV2.'} plain="Reads Branch 2 dial." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.A4" x={420} y={424} netName="I²C SDA" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C data." plain="Hardware SDA pin." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.A5" x={420} y={454} netName="I²C SCL" voltage="5 V logic" tone={sigTone} netGroup="i2c" liveText="I²C clock." plain="Hardware SCL pin." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U2.D2" x={420} y={490} netName="Reset Input" voltage="5 V pull-up" tone="off" netGroup="d2" liveText="Not fitted." plain="Optional reset button pin." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.D2" x={420} y={494} netName="Unused Pin D2" voltage="5 V pull-up (N/C)" tone="off" netGroup="d2" liveText="Unwired on hardware board (use on-board RST button instead)." plain="Configured INPUT_PULLUP in sketch_dec3a.ino for optional external reset; left unconnected here." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.D4" x={624} y={186} netName="K1 Control" voltage={k1Closed ? '0 V (LOW)' : '5 V (HIGH)'} tone={!hasTelemetry ? 'off' : k1Closed ? '5v' : 'fault'} netGroup="d4"
             liveText={k1Closed === undefined ? 'Standby.' : k1Closed ? 'LOW — K1 closed.' : 'HIGH — K1 tripped open.'} plain="Active-LOW pin driving K1." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.D6" x={624} y={296} netName="K3 Control" voltage={k3Closed ? '0 V (LOW)' : '5 V (HIGH)'} tone={!hasTelemetry ? 'off' : k3Closed ? 'backup' : 'signal'} netGroup="d6"
             liveText={k3Closed === undefined ? 'Standby.' : k3Closed ? 'LOW — K3 backup tie closed!' : 'HIGH — K3 open.'} plain="Active-LOW pin driving K3 tie." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.D5" x={624} y={406} netName="K2 Control" voltage={k2Closed ? '0 V (LOW)' : '5 V (HIGH)'} tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} netGroup="d5"
             liveText={k2Closed === undefined ? 'Standby.' : k2Closed ? 'LOW — K2 closed.' : 'HIGH — K2 tripped open.'} plain="Active-LOW pin driving K2." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U2.D11" x={624} y={486} netName="Serial TX" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="9600 baud TX." plain="Sends packets to HC-05." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.D10" x={624} y={450} netName="Unused Pin D10" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="SoftwareSerial dummy RX — not wired." plain="Defined as BT_RX_DUMMY in sketch_dec3a.ino; HC-05 TXD is left disconnected." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.D11" x={624} y={490} netName="Serial TX" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="9600 baud TX." plain="Sends packets to HC-05." onInspect={inspect} onLeave={scheduleLeave} />
 
           <Terminal id="K1.VCC" x={720} y={168} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V coil supply." plain="Powers K1 coil." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="K1.IN" x={720} y={186} netName="D4 Signal" voltage={k1Closed ? '0 V (LOW)' : '5 V (HIGH)'} tone={!hasTelemetry ? 'off' : k1Closed ? '5v' : 'fault'} netGroup="d4" liveText={k1Closed ? 'LOW (coil on).' : 'HIGH (coil off).'} plain="K1 trigger pin." onInspect={inspect} onLeave={scheduleLeave} />
@@ -984,62 +1235,114 @@ export const CircuitStage = memo(function CircuitStage({
           <Terminal id="node1" x={984} y={192} netName="Load Node 1" voltage={lp1Lit ? '11.1 V' : '0 V'} tone={load1AfterNodeTone} netGroup={backup === 1 ? 'tie' : 'load1'}
             liveText={!hasTelemetry ? 'Standby.' : backup === 1 ? 'Energized via K3 backup!' : lp1Lit ? 'Energized via K1.' : '0 V.'}
             plain="Junction joining K1.COM, K3.COM, and LP1." onInspect={inspect} onLeave={scheduleLeave} />
-          <text className="sch-pin-label" x="984" y="179" textAnchor="middle">node 1</text>
+          <text className="sch-pin-label" x="984" y="210" textAnchor="middle">node 1</text>
 
-          <Terminal id="node2" x={1010} y={412} netName="Load Node 2" voltage={lp2Lit ? '11.1 V' : '0 V'} tone={load2AfterNodeTone} netGroup={backup === 2 ? 'tie' : 'load2'}
+          <Terminal id="node2" x={1008} y={412} netName="Load Node 2" voltage={lp2Lit ? '11.1 V' : '0 V'} tone={load2AfterNodeTone} netGroup={backup === 2 ? 'tie' : 'load2'}
             liveText={!hasTelemetry ? 'Standby.' : backup === 2 ? 'Energized via K3 backup!' : lp2Lit ? 'Energized via K2.' : '0 V.'}
             plain="Junction joining K2.COM, K3.NO, and LP2." onInspect={inspect} onLeave={scheduleLeave} />
-          <text className="sch-pin-label" x="1010" y="432" textAnchor="middle">node 2</text>
+          <text className="sch-pin-label" x="1008" y="432" textAnchor="middle">node 2</text>
 
-          <Terminal id="LP1.+" x={1044} y={192} netName="Load Node 1" voltage={lp1Lit ? '11.1 V' : '0 V'} tone={load1AfterNodeTone} netGroup="load1" liveText={lp1Lit ? 'Lit.' : 'Off.'} plain="Lamp 1 positive input." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LP1.−" x={1090} y={236} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="Lamp 1 ground." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LP2.+" x={1044} y={412} netName="Load Node 2" voltage={lp2Lit ? '11.1 V' : '0 V'} tone={load2AfterNodeTone} netGroup="load2" liveText={lp2Lit ? 'Lit.' : 'Off.'} plain="Lamp 2 positive input." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="LP2.−" x={1090} y={456} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="Lamp 2 ground." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LP1.+" x={1032} y={192} netName="Load Node 1" voltage={lp1Lit ? '11.1 V' : '0 V'} tone={load1AfterNodeTone} netGroup="load1" liveText={lp1Lit ? 'Lit.' : 'Off.'} plain="Lamp 1 positive input." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LP1.−" x={1118} y={192} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="Returning to U1 GND / BT1 −." plain="Lamp 1 negative wire wired back to buck converter GND on board." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LP2.+" x={1032} y={412} netName="Load Node 2" voltage={lp2Lit ? '11.1 V' : '0 V'} tone={load2AfterNodeTone} netGroup="load2" liveText={lp2Lit ? 'Lit.' : 'Off.'} plain="Lamp 2 positive input." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="LP2.−" x={1118} y={412} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="Returning to U1 GND / BT1 −." plain="Lamp 2 negative wire wired back to buck converter GND on board." onInspect={inspect} onLeave={scheduleLeave} />
 
-          <Terminal id="R1.1" x={676} y={542} netName="Arduino TX" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="5 V serial input." plain="R1 input." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="R1.2" x={736} y={542} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="3.3 V output." plain="R1 output." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="serial-divider" x={766} y={542} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="3.3 V safe level." plain="Divider junction protecting HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="R2.1" x={766} y={552} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Connected to divider." plain="R2 top pin." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="R2.2" x={766} y={592} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V ground." plain="R2 ground pin." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="HC-05.RXD" x={862} y={542} netName="3.3 V Serial" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Receiving Arduino TX." plain="HC-05 serial receive pin." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="HC-05.TXD" x={862} y={564} netName="Unwired TXD" voltage="Floating" tone="off" netGroup="uart" liveText="Not connected (one-way telemetry)." plain="HC-05 transmit pin is unused in this hardware build." onInspect={inspect} onLeave={scheduleLeave} />
-          <path d="M845 559l8 10m0-10l-8 10" stroke="var(--net-fault)" strokeWidth="1.6" />
-          <Terminal id="HC-05.VCC" x={862} y={520} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V power." plain="Powers HC-05." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="HC-05.GND" x={950} y={586} netName="Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="HC-05 ground." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="R1.1" x={672} y={548} netName="Arduino TX" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="5 V serial input." plain="R1 input." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="R1.2" x={726} y={548} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="3.3 V output." plain="R1 output." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="serial-divider" x={754} y={548} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="3.3 V safe level." plain="Divider junction protecting HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="R2.1" x={754} y={555} netName="3.3 V Node" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Connected to divider." plain="R2 top pin." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="R2.2" x={754} y={590} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V ground." plain="R2 ground pin tied to common GND return." onInspect={inspect} onLeave={scheduleLeave} />
+
+          <Terminal id="HC-05.EN" x={842} y={517} netName="Unused EN" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected." plain="HC-05 AT command enable pin is unused in normal run mode." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.VCC" x={842} y={533} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V power." plain="Powers HC-05." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.RXD" x={842} y={548} netName="3.3 V Serial" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Receiving Arduino TX." plain="HC-05 serial receive pin." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.TXD" x={842} y={563} netName="Unwired TXD" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected (one-way telemetry)." plain="HC-05 transmit pin is unused in this hardware build." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.STATE" x={842} y={577} netName="Unused STATE" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected." plain="HC-05 link state pin is unused on this board." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.GND" x={932} y={584} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="HC-05 ground tied to common GND return." onInspect={inspect} onLeave={scheduleLeave} />
         </svg>
+          )}
+        </div>
 
-        {!liveHudData ? (
-          <div className="inspector-hint">
-            {expanded
-              ? 'Hover any component or pin for live details · Click Show Panels (Z) to restore telemetry'
-              : 'Hover any component or pin for live details · Click to pin · Expand Circuit (Z) for full screen'}
-          </div>
-        ) : (
-          <div
-            className="inspector-hud"
-            role="status"
-            aria-live="polite"
+        {expanded && (
+          <aside
+            className="hardware-inspector-pane"
+            role="region"
+            aria-label="Hardware component inspector"
             onClick={(e) => e.stopPropagation()}
             onPointerEnter={() => { hudHovered.current = true; window.clearTimeout(hideTimer.current); }}
             onPointerLeave={() => { hudHovered.current = false; scheduleLeave(); }}
           >
-            <div className="inspector-hud-left">
-              <span className="inspector-id">{liveHudData.id}</span>
-              <h3 className="inspector-title">{liveHudData.title}</h3>
-              <span className={`inspector-live ${liveHudData.liveTone}`}>{liveHudData.live}</span>
-              <p className="inspector-desc">{liveHudData.plain}</p>
+            <div className="hw-insp-header">
+              <div className="hw-insp-meta-row">
+                <span className="inspector-id">{liveHudData?.id ?? 'BOARD'}</span>
+                {pinned ? (
+                  <button className="inspector-close" aria-label="Unpin inspector" onClick={() => { setPinned(null); setHovered(null); }}>
+                    Unpin ✕
+                  </button>
+                ) : (
+                  <span className="hw-insp-mode">{liveHudData ? 'Hover preview' : 'Overview'}</span>
+                )}
+              </div>
+              <h3 className="hw-insp-heading">{liveHudData?.title ?? 'Microgrid Hardware Board'}</h3>
             </div>
-            <div className="inspector-hud-right">
-              <span className="inspector-spec">{liveHudData.spec}</span>
-              {pinned && (
-                <button className="inspector-close" aria-label="Unpin inspector" onClick={() => { setPinned(null); setHovered(null); }}>
-                  Unpin ✕
-                </button>
-              )}
+
+            <div className="hw-photo-card">
+              <div className="hw-photo-frame">
+                <img src={activeMeta.src} alt={activeMeta.caption} />
+              </div>
+              <div className="hw-photo-caption">{activeMeta.caption}</div>
             </div>
-          </div>
+
+            <div className={`inspector-live hw-insp-status ${liveHudData?.liveTone ?? (backup ? 'tie' : hasTelemetry ? 'ok' : 'neutral')}`}>
+              {liveHudData?.live ?? overviewStatus}
+            </div>
+
+            <div className="hw-info-block">
+              <span className="hw-info-label">Why it is used</span>
+              <p>{activeMeta.why}</p>
+            </div>
+
+            <div className="hw-info-block">
+              <span className="hw-info-label">Role in this circuit</span>
+              <p>{liveHudData?.plain ?? 'Hover or click any module or terminal pin on the schematic to inspect its live voltage, pin role, and real cutout photo.'}</p>
+              <div className="hw-spec-pill">{liveHudData?.spec ?? '11.1 V Bus · 5 V Logic · Trip > 3.00 A (1.0 s)'}</div>
+            </div>
+          </aside>
         )}
       </div>
+
+      {!expanded && (
+        <div
+          className="inspector-dock-strip"
+          role="status"
+          aria-live="polite"
+          onPointerEnter={() => { hudHovered.current = true; window.clearTimeout(hideTimer.current); }}
+          onPointerLeave={() => { hudHovered.current = false; scheduleLeave(); }}
+        >
+          {!liveHudData ? (
+            <span className="inspector-strip-hint">
+              Hover any component or pin to inspect its live state · Click to pin · Click <strong>Expand Circuit (Z)</strong> for real hardware photos &amp; details
+            </span>
+          ) : (
+            <>
+              <div className="inspector-hud-left">
+                <img className="inspector-strip-thumb" src={activeMeta.src} alt="" />
+                <span className="inspector-id">{liveHudData.id}</span>
+                <strong className="inspector-title">{liveHudData.title}</strong>
+                <span className={`inspector-live ${liveHudData.liveTone}`}>{liveHudData.live}</span>
+              </div>
+              <div className="inspector-hud-right">
+                <span className="inspector-spec">{liveHudData.spec}</span>
+                {pinned && (
+                  <button className="inspector-close" aria-label="Unpin inspector" onClick={() => { setPinned(null); setHovered(null); }}>
+                    Unpin ✕
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 });

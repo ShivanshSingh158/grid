@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionToolbar } from './components/ConnectionToolbar.tsx';
+import type { ThemeMode } from './components/ConnectionToolbar.tsx';
 import { CircuitStage } from './components/CircuitStage.tsx';
-import { EventTerminal } from './components/EventTerminal.tsx';
 import { Oscilloscope } from './components/Oscilloscope.tsx';
 import { GaugePanel, SequencePanel } from './components/ProtectionDesk.tsx';
 import { FooterControls } from './components/OperatorControls.tsx';
@@ -9,19 +9,21 @@ import { describeGridStatus, StatusBanner } from './components/StatusBanner.tsx'
 import { useGrid } from './context/GridContext.tsx';
 import { exportDashboardSnapshot } from './services/snapshot.ts';
 
-function readInitialLightTheme(): boolean {
+function readInitialTheme(): ThemeMode {
   try {
-    return localStorage.getItem('microgrid-theme') !== 'dark';
+    const stored = localStorage.getItem('color-scheme');
+    if (stored === 'light' || stored === 'dark') return stored;
   } catch {
-    return true;
+    // Ignore storage access errors
   }
+  return 'system';
 }
 
 export function App() {
   const { connection, telemetry, notice, monitor, demoAction, toggleDemo, setAutomatic, automatic } = useGrid();
   const [presentation, setPresentation] = useState(false);
   const [expandedCircuit, setExpandedCircuit] = useState(false);
-  const [light, setLight] = useState(readInitialLightTheme);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialTheme);
   const [sound, setSound] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const audio = useRef<AudioContext | null>(null);
@@ -63,16 +65,32 @@ export function App() {
   useEffect(() => () => { void audio.current?.close(); audio.current = null; }, []);
 
   useEffect(() => {
-    const theme = light ? 'light' : 'dark';
-    document.documentElement.dataset.theme = theme;
-    const schemeMeta = document.querySelector('meta[name="color-scheme"]');
-    if (schemeMeta) schemeMeta.setAttribute('content', theme);
+    const apply = (mode: ThemeMode) => {
+      const schemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+      if (schemeMeta) {
+        schemeMeta.content = mode === 'system' ? 'light dark' : mode;
+      }
+      if (mode === 'system') delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = mode;
+    };
+
+    apply(themeMode);
     try {
-      localStorage.setItem('microgrid-theme', theme);
+      if (themeMode === 'system') localStorage.removeItem('color-scheme');
+      else localStorage.setItem('color-scheme', themeMode);
     } catch {
-      // Ignore storage errors in restricted environments
+      // Ignore storage errors
     }
-  }, [light]);
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== 'color-scheme') return;
+      const next: ThemeMode = event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'system';
+      setThemeMode(next);
+      apply(next);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [themeMode]);
 
   const fullscreen = useCallback(() => {
     const operation = document.fullscreenElement
@@ -93,7 +111,7 @@ export function App() {
 
   const handleSnapshot = useCallback(async () => {
     try {
-      const modeTitle = telemetry ? describeGridStatus(telemetry).title : 'STANDBY';
+      const modeTitle = telemetry ? describeGridStatus(telemetry).title : 'Standby';
       await exportDashboardSnapshot(telemetry, modeTitle);
       setIssue(null);
     } catch (error) {
@@ -135,8 +153,8 @@ export function App() {
   return (
     <div className={shellClass}>
       <ConnectionToolbar
-        light={light}
-        onToggleTheme={() => setLight((prev) => !prev)}
+        themeMode={themeMode}
+        onThemeChange={setThemeMode}
         sound={sound}
         onToggleSound={toggleSound}
         presentation={presentation}
@@ -160,10 +178,9 @@ export function App() {
           expanded={expandedCircuit}
           onToggleExpand={() => setExpandedCircuit((prev) => !prev)}
         />
-        <aside className="telemetry-rail" aria-label="Live measurements and logs">
+        <aside className="telemetry-rail" aria-label="Branch telemetry">
           <GaugePanel />
           <Oscilloscope />
-          <EventTerminal />
         </aside>
       </main>
 

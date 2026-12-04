@@ -4,9 +4,11 @@ import type { GridTelemetry } from '../types/grid.ts';
 function inlineSvgStyles(clone: SVGSVGElement, source: SVGSVGElement) {
   const rootStyle = getComputedStyle(document.documentElement);
   const vars = [
-    '--cad-bg', '--cad-head', '--cad-divider', '--cad-box', '--cad-box-subtle', '--cad-stroke',
-    '--cad-ink', '--cad-secondary', '--cad-muted',
-    '--net-vb', '--net-5v', '--net-signal', '--net-backup', '--net-fault', '--net-gnd', '--net-off',
+    '--cad-bg', '--cad-bg-glow', '--cad-panel-head', '--cad-head', '--cad-divider',
+    '--cad-box', '--cad-box-subtle', '--cad-stroke', '--cad-ink', '--cad-secondary', '--cad-muted',
+    '--cad-accent', '--cad-badge-bg',
+    '--net-vb', '--net-5v', '--net-signal', '--net-backup', '--net-fault', '--net-gnd', '--net-off', '--net-off-ink',
+    '--wire-pulse', '--wire-pulse-backup', '--wire-pulse-gnd',
     '--tone-safe', '--tone-caution', '--tone-danger', '--tone-tie',
     '--lamp-glow', '--lamp-core', '--lamp-off',
   ];
@@ -34,8 +36,8 @@ export async function exportDashboardSnapshot(telemetry: GridTelemetry | null, m
 
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  clone.setAttribute('width', '1160');
-  clone.setAttribute('height', '630');
+  clone.setAttribute('width', '1168');
+  clone.setAttribute('height', '644');
   inlineSvgStyles(clone, svg);
 
   const svgMarkup = new XMLSerializer().serializeToString(clone);
@@ -51,9 +53,9 @@ export async function exportDashboardSnapshot(telemetry: GridTelemetry | null, m
     });
 
     const scale = 2;
-    const width = 1160;
+    const width = 1168;
     const headerHeight = 84;
-    const height = 630 + headerHeight;
+    const height = 644 + headerHeight;
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
     canvas.height = height * scale;
@@ -62,8 +64,9 @@ export async function exportDashboardSnapshot(telemetry: GridTelemetry | null, m
     if (!ctx) throw new Error('Canvas 2D context is unavailable.');
     ctx.scale(scale, scale);
 
+    const rootStyle = getComputedStyle(document.documentElement);
     const isDark = document.documentElement.dataset.theme === 'dark';
-    ctx.fillStyle = '#0c1320';
+    ctx.fillStyle = rootStyle.getPropertyValue('--cad-bg').trim() || (isDark ? '#0c1320' : '#f8fafc');
     ctx.fillRect(0, 0, width, height);
 
     ctx.fillStyle = isDark ? '#111824' : '#FFFFFF';

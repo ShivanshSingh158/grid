@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { useGrid } from '../context/GridContext.tsx';
 import { eventsToCsv } from '../services/telemetry.ts';
 
@@ -5,7 +6,7 @@ const eventTime = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 
-export function EventTerminal() {
+export function EventsPopover({ id }: { id: string }) {
   const { events, clearEvents } = useGrid();
 
   const exportCsv = () => {
@@ -19,21 +20,26 @@ export function EventTerminal() {
   };
 
   return (
-    <section className="panel log-panel" aria-labelledby="terminal-title">
-      <div className="panel-head">
-        <h2 id="terminal-title">Event Log</h2>
-        <div className="log-actions">
-          <span className="panel-meta">{events.length}</span>
-          <button className="log-btn hide-in-presentation" disabled={!events.length} onClick={clearEvents}>
+    <div id={id} popover="auto" className="dock-popover dock-popover-wide anchored-bottom-panel" aria-labelledby="events-pop-title">
+      <div className="dock-pop-head">
+        <div className="dock-pop-title-group">
+          <h3 id="events-pop-title">Events</h3>
+          <span className="dock-count-tag">{events.length}</span>
+        </div>
+        <div className="dock-pop-actions">
+          <button type="button" className="log-btn" disabled={!events.length} onClick={clearEvents}>
             Clear
           </button>
-          <button className="log-btn hide-in-presentation" disabled={!events.length} onClick={exportCsv}>
+          <button type="button" className="log-btn" disabled={!events.length} onClick={exportCsv}>
             CSV
+          </button>
+          <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close events panel">
+            <X size={14} />
           </button>
         </div>
       </div>
 
-      <div className="log-scroll" role="log" aria-label="Grid event history, newest first" tabIndex={0}>
+      <div className="log-scroll dock-log-scroll" role="log" aria-label="Grid event history, newest first" tabIndex={0}>
         {events.length === 0 ? (
           <p className="log-empty">No events yet. Connect Bluetooth or start Demo Mode.</p>
         ) : (
@@ -48,6 +54,6 @@ export function EventTerminal() {
           </ol>
         )}
       </div>
-    </section>
+    </div>
   );
 }

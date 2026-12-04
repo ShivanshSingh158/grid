@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import { ChevronUp, Database, FileText, Info, SlidersHorizontal, X } from 'lucide-react';
 import { useGrid } from '../context/GridContext.tsx';
+import { describeCircuit, lcdLines } from '../services/monitor.ts';
 import { downloadFile, readRecording, recordingCsv } from '../services/recording.ts';
+import { EventsPopover } from './EventTerminal.tsx';
 import { durationText } from './ProtectionDesk.tsx';
 
 export function PairingDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogElement | null> }) {
@@ -48,16 +51,92 @@ export function PairingDialog({ dialogRef }: { dialogRef: RefObject<HTMLDialogEl
   );
 }
 
-export function FooterControls({ onError }: { onError: (error: string | null) => void }) {
+function DetailsPopover({ id }: { id: string }) {
+  const { telemetry, connection, monitor, now } = useGrid();
+  const circuit = telemetry ? describeCircuit(telemetry) : null;
+  const lines = lcdLines(telemetry);
+  const age = telemetry ? Math.max(0, Math.floor((now - telemetry.lastUpdated) / 1000)) : null;
+  const rate = monitor.arrivals.filter((time) => now - time <= 1000).length;
+
+  const relays = [
+    { id: 'K1', pin: 'D4', on: circuit?.relays[0], closedContact: 'Closed · COM–NO', openContact: 'Open · COM–NC' },
+    { id: 'K2', pin: 'D5', on: circuit?.relays[1], closedContact: 'Closed · COM–NO', openContact: 'Open · COM–NC' },
+    { id: 'K3', pin: 'D6', on: circuit?.relays[2], closedContact: 'Closed · COM–NO', openContact: 'Open · COM–NC' },
+  ];
+
+  const sourceTitle = connection.kind === 'demo'
+    ? 'Built-in simulator'
+    : connection.kind === 'connected'
+      ? `HC-05 (${connection.label})`
+      : connection.kind === 'replay'
+        ? 'Session replay'
+        : 'Disconnected';
+
+  return (
+    <div id={id} popover="auto" className="dock-popover dock-popover-wide anchored-bottom-panel" aria-labelledby="details-pop-title">
+      <div className="dock-pop-head">
+        <h3 id="details-pop-title">Details</h3>
+        <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close details panel">
+          <X size={14} />
+        </button>
+      </div>
+
+      <div className="details-table-wrap">
+        <table className="details-table">
+          <thead>
+            <tr>
+              <th>Relay</th>
+              <th>Command</th>
+              <th>Coil</th>
+              <th>Contact</th>
+            </tr>
+          </thead>
+          <tbody>
+            {relays.map(({ id: rId, pin, on, closedContact, openContact }) => (
+              <tr key={rId}>
+                <td><strong>{rId}</strong> <span className="muted-pin">{pin}</span></td>
+                <td className="mono-cell">{on === undefined ? '—' : on ? 'LOW' : 'HIGH'}</td>
+                <td>{on === undefined ? '—' : on ? 'On' : 'Off'}</td>
+                <td>{on === undefined ? '—' : on ? closedContact : openContact}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="details-subgrid">
+        <div className="details-subbox">
+          <span className="details-sublabel">LCD status preview</span>
+          <div className="lcd-bezel compact-lcd" aria-label="Hardware 16 by 2 LCD preview">
+            <div>{lines[0].slice(0, 16)}</div>
+            <div>{lines[1].slice(0, 16)}</div>
+          </div>
+        </div>
+        <div className="details-subbox">
+          <span className="details-sublabel">Data link</span>
+          <div className="link-summary">
+            <strong>{sourceTitle}</strong>
+            <span>{rate} DATA/s · {age === null ? 'Awaiting telemetry' : `last update ${age}s ago`}</span>
+            <span>Active-LOW coil driver logic</span>
+          </div>
+        </div>
+      </div>
+
+      <p className="dock-pop-note">Contacts, supply paths, and lamp feeds are inferred from the reported relay commands.</p>
+    </div>
+  );
+}
+
+function SessionsPopover({ id, onError }: { id: string; onError: (error: string | null) => void }) {
   const {
-    connection, pots, setPot, demoAction, automatic, setAutomatic, telemetry,
-    recording, session, toggleRecording, replay, openReplay, closeReplay, seekReplay, togglePlayback,
+    connection, monitor, now, recording, session, toggleRecording, replay, openReplay,
   } = useGrid();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const mayReplay = connection.kind === 'disconnected' || connection.kind === 'replay';
   const active = connection.kind === 'demo' || connection.kind === 'connected';
   const exported = replay?.session ?? session;
+  const faultTime = monitor.faultTotal + (monitor.faultSince === null ? 0 : Math.max(0, now - monitor.faultSince));
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
@@ -70,123 +149,213 @@ export function FooterControls({ onError }: { onError: (error: string | null) =>
     }
   };
 
-  if (connection.kind === 'demo') {
-    const actions = [
-      ['fault1', 'Fault B1', true],
-      ['fault2', 'Fault B2', true],
-      ['both', 'Both', true],
-      ['spike', 'Spike', false],
-      ['safe', 'Lower', false],
-      ['reset', 'Reset', false],
-    ] as const;
-
-    return (
-      <div className="footer-controls hide-in-presentation" aria-label="Simulator controls">
-        <div className="pot-slider-group">
-          {([0, 1] as const).map((index) => {
-            const val = automatic && telemetry ? (index === 0 ? telemetry.b1 : telemetry.b2) : pots[index];
-            return (
-              <label key={index} className="pot-slider">
-                <span>P{index + 1}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="5"
-                  step="0.01"
-                  value={val}
-                  disabled={automatic}
-                  onChange={(e) => setPot(index, e.currentTarget.valueAsNumber)}
-                />
-                <output>{val.toFixed(2)}A</output>
-              </label>
-            );
-          })}
-        </div>
-
-        {actions.map(([action, label, isFault]) => (
-          <button
-            key={action}
-            className={`btn btn-chip ${isFault ? 'fault-btn' : ''}`}
-            disabled={automatic}
-            onClick={() => demoAction(action)}
-          >
-            {label}
-          </button>
-        ))}
-
-        <button className="btn btn-chip" aria-pressed={automatic} onClick={() => setAutomatic(!automatic)}>
-          {automatic ? 'Manual' : 'Auto'}
+  return (
+    <div id={id} popover="auto" className="dock-popover dock-popover-wide anchored-bottom-panel" aria-labelledby="sessions-pop-title">
+      <div className="dock-pop-head">
+        <h3 id="sessions-pop-title">Sessions</h3>
+        <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close sessions panel">
+          <X size={14} />
         </button>
-
-        <button className="btn btn-chip" onClick={toggleRecording} aria-pressed={recording} title="Record demo session">
-          {recording ? 'Stop' : 'Rec'}
-        </button>
-        {recording && <span className="rec-dot">● REC</span>}
-        {exported && (
-          <button className="btn btn-chip" onClick={() => downloadFile('microgrid-session.json', JSON.stringify(exported), 'application/json')} title="Save JSON for replay">
-            JSON
-          </button>
-        )}
       </div>
-    );
-  }
 
-  if (replay) {
-    return (
-      <div className="footer-controls hide-in-presentation" aria-label="Session replay controls">
-        <button className="btn btn-chip" disabled={!replay.session.duration} onClick={togglePlayback}>
-          {replay.playing ? 'Pause' : 'Play'}
+      <div className="session-stats-grid" aria-label="Session telemetry summary">
+        <div className="session-stat">
+          <span>Session time</span>
+          <strong>{monitor.started === null ? '00:00' : durationText(now - monitor.started)}</strong>
+        </div>
+        <div className="session-stat">
+          <span>Peak I1</span>
+          <strong>{monitor.started === null ? '—' : `${monitor.peaks[0].toFixed(2)} A`}</strong>
+        </div>
+        <div className="session-stat">
+          <span>Peak I2</span>
+          <strong>{monitor.started === null ? '—' : `${monitor.peaks[1].toFixed(2)} A`}</strong>
+        </div>
+        <div className="session-stat">
+          <span>Trips</span>
+          <strong>{monitor.trips}</strong>
+        </div>
+        <div className="session-stat">
+          <span>Time in fault</span>
+          <strong>{durationText(faultTime)}</strong>
+        </div>
+      </div>
+
+      <div className="session-actions">
+        <button type="button" className="btn btn-sm" onClick={toggleRecording} disabled={!active} aria-pressed={recording}>
+          {recording ? '● Stop recording' : 'Start recording'}
         </button>
-        <label className="replay-scrubber">
-          <span>{durationText(replay.elapsed)} / {durationText(replay.session.duration)}</span>
+        <button type="button" className="btn btn-sm" disabled={!mayReplay} onClick={() => fileInput.current?.click()}>
+          Open JSON
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            void upload(e.currentTarget.files?.[0]);
+            e.currentTarget.value = '';
+          }}
+        />
+        <button type="button" className="btn btn-sm" disabled={!mayReplay || !session} onClick={() => session && openReplay(session)}>
+          Replay last session
+        </button>
+        <button type="button" className="btn btn-sm" disabled={!exported} onClick={() => exported && downloadFile('microgrid-session.json', JSON.stringify(exported), 'application/json')}>
+          Save JSON
+        </button>
+        <button type="button" className="btn btn-sm" disabled={!exported} onClick={() => exported && downloadFile('microgrid-session.csv', recordingCsv(exported), 'text/csv;charset=utf-8')}>
+          Save CSV
+        </button>
+      </div>
+
+      <p className="dock-pop-note">
+        {recording
+          ? 'Recording live telemetry frames in memory.'
+          : mayReplay
+            ? 'Open a saved session JSON file to scrub and replay faults.'
+            : 'Disconnect or stop Demo to open a saved recording for replay.'}
+      </p>
+    </div>
+  );
+}
+
+function DemoControlsPopover({ id }: { id: string }) {
+  const {
+    connection, pots, setPot, demoAction, automatic, setAutomatic, telemetry,
+    replay, seekReplay, togglePlayback, closeReplay,
+  } = useGrid();
+
+  const actions = [
+    ['fault1', 'Fault B1', true],
+    ['fault2', 'Fault B2', true],
+    ['both', 'Both', true],
+    ['spike', 'Spike <1s', false],
+    ['safe', 'Lower', false],
+    ['reset', 'Reset', false],
+  ] as const;
+
+  return (
+    <div id={id} popover="auto" className="dock-popover dock-popover-controls anchored-bottom-panel" aria-labelledby="demo-pop-title">
+      <div className="dock-pop-head">
+        <h3 id="demo-pop-title">{replay ? 'Session replay' : 'Demo controls'}</h3>
+        <button type="button" className="dock-close-btn" popoverTarget={id} popoverTargetAction="hide" aria-label="Close controls">
+          <X size={14} />
+        </button>
+      </div>
+
+      {replay ? (
+        <div className="replay-pop-body">
+          <div className="replay-pop-row">
+            <button type="button" className="btn btn-sm" disabled={!replay.session.duration} onClick={togglePlayback}>
+              {replay.playing ? 'Pause' : 'Play'}
+            </button>
+            <span className="replay-time">{durationText(replay.elapsed)} / {durationText(replay.session.duration)}</span>
+            <button type="button" className="btn btn-sm" onClick={closeReplay}>Exit Replay</button>
+          </div>
           <input
             aria-label="Replay timeline"
             type="range"
+            className="demo-range-full"
             min="0"
             max={Math.max(1, replay.session.duration)}
             value={replay.elapsed}
             disabled={!replay.session.duration}
             onChange={(e) => seekReplay(e.currentTarget.valueAsNumber)}
           />
-        </label>
-        <button className="btn btn-chip" onClick={() => downloadFile('microgrid-session.csv', recordingCsv(replay.session), 'text/csv;charset=utf-8')}>
-          CSV
-        </button>
-        <button className="btn btn-chip" onClick={closeReplay}>Exit Replay</button>
-      </div>
-    );
-  }
+        </div>
+      ) : (
+        <div className="demo-pop-body">
+          <div className="demo-sliders">
+            {([0, 1] as const).map((index) => {
+              const val = automatic && telemetry ? (index === 0 ? telemetry.b1 : telemetry.b2) : pots[index];
+              return (
+                <label key={index} className="pot-slider-row">
+                  <span>Pot {index + 1}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="5"
+                    step="0.01"
+                    value={val}
+                    disabled={automatic || connection.kind !== 'demo'}
+                    onChange={(e) => setPot(index, e.currentTarget.valueAsNumber)}
+                  />
+                  <output>{val.toFixed(2)} A</output>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="demo-action-grid">
+            {actions.map(([action, label, isFault]) => (
+              <button
+                type="button"
+                key={action}
+                className={`btn btn-sm ${isFault ? 'fault-btn' : ''}`}
+                disabled={automatic || connection.kind !== 'demo'}
+                onClick={() => demoAction(action)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={automatic}
+            disabled={connection.kind !== 'demo'}
+            className="demo-auto-switch"
+            onClick={() => setAutomatic(!automatic)}
+          >
+            <span>Auto Demo Script</span>
+            <span className="ui-switch-track" aria-hidden="true">
+              <span className="ui-switch-thumb" />
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FooterControls({ onError }: { onError: (error: string | null) => void }) {
+  const { connection, events, recording, replay } = useGrid();
+  const hasSimOrReplay = connection.kind === 'demo' || Boolean(replay);
 
   return (
-    <div className="footer-controls hide-in-presentation" aria-label="Recording and replay controls">
-      <button className="btn btn-chip" onClick={toggleRecording} disabled={!active} aria-pressed={recording}>
-        {recording ? 'Stop Recording' : 'Record'}
+    <div className="dock-actions hide-in-presentation" aria-label="Panels and controls">
+      <button type="button" className="btn dock-btn" popoverTarget="events-popover">
+        <FileText size={14} strokeWidth={2} />
+        <span>Events</span>
+        {events.length > 0 && <span className="dock-pill-count">{events.length}</span>}
       </button>
-      {recording && <span className="rec-dot">● REC</span>}
-      <button className="btn btn-chip" disabled={!mayReplay} onClick={() => fileInput.current?.click()}>
-        Open JSON
+      <EventsPopover id="events-popover" />
+
+      <button type="button" className="btn dock-btn" popoverTarget="details-popover">
+        <Info size={14} strokeWidth={2} />
+        <span>Details</span>
       </button>
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".json,application/json"
-        hidden
-        onChange={(e) => {
-          void upload(e.currentTarget.files?.[0]);
-          e.currentTarget.value = '';
-        }}
-      />
-      {session && (
-        <button className="btn btn-chip" disabled={!mayReplay} onClick={() => openReplay(session)}>
-          Replay Last
-        </button>
+      <DetailsPopover id="details-popover" />
+
+      <button type="button" className="btn dock-btn" popoverTarget="sessions-popover">
+        <Database size={14} strokeWidth={2} />
+        <span>Sessions</span>
+        {recording && <span className="rec-dot">●</span>}
+      </button>
+      <SessionsPopover id="sessions-popover" onError={onError} />
+
+      {hasSimOrReplay && (
+        <>
+          <button type="button" className="btn dock-btn dock-btn-primary" popoverTarget="demo-controls-popover">
+            <SlidersHorizontal size={14} strokeWidth={2} />
+            <span>{replay ? 'Replay controls' : 'Demo controls'}</span>
+            <ChevronUp size={13} />
+          </button>
+          <DemoControlsPopover id="demo-controls-popover" />
+        </>
       )}
-      <button className="btn btn-chip" disabled={!exported} onClick={() => exported && downloadFile('microgrid-session.json', JSON.stringify(exported), 'application/json')}>
-        JSON
-      </button>
-      <button className="btn btn-chip" disabled={!exported} onClick={() => exported && downloadFile('microgrid-session.csv', recordingCsv(exported), 'text/csv;charset=utf-8')}>
-        CSV
-      </button>
     </div>
   );
 }

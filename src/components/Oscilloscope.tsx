@@ -4,7 +4,7 @@ import { useGrid } from '../context/GridContext.tsx';
 import { CONFIRM_MS, WINDOW_MS } from '../services/monitor.ts';
 import { TRIP_LIMIT } from '../types/grid.ts';
 
-const timeMark = (offset: number) => (offset === 0 ? 'Now' : '−' + Number((Math.abs(offset) / 1000).toFixed(1)) + 's');
+const timeMark = (offset: number) => (offset === 0 ? 'Now' : '−' + Number((Math.abs(offset) / 1000).toFixed(0)) + 's');
 
 export function Oscilloscope() {
   const { samples, connection, monitor, now } = useGrid();
@@ -22,20 +22,22 @@ export function Oscilloscope() {
     : [];
 
   return (
-    <section className="panel" aria-labelledby="scope-title">
+    <section className="panel scope-panel" aria-labelledby="scope-title">
       <div className="panel-head">
-        <h2 id="scope-title">Current History (60 s)</h2>
-        <div className="chart-legend">
-          <span><i className="legend-line i1" />I1</span>
-          <span><i className="legend-line i2" />I2</span>
-          <span><i className="legend-line trip" />3.00 A</span>
-          <span><i className="legend-box" />1.0 s</span>
-        </div>
+        <h2 id="scope-title">Current history</h2>
+        <span className="panel-meta">LAST 60 S</span>
+      </div>
+
+      <div className="chart-legend-bar">
+        <span><i className="legend-line i1" />I1</span>
+        <span><i className="legend-line i2" />I2</span>
+        <span><i className="legend-line trip" />3.00 A trip</span>
+        <span><i className="legend-box" />Confirmation</span>
       </div>
 
       <div className="chart-wrap">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 148 }}>
-          <LineChart data={points} margin={{ top: 10, right: 16, bottom: 0, left: -4 }}>
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 360, height: 220 }}>
+          <LineChart data={points} margin={{ top: 8, right: 14, bottom: 2, left: -4 }}>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 4" />
             <XAxis
               type="number"
@@ -57,7 +59,7 @@ export function Oscilloscope() {
               tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
               tickLine={false}
               axisLine={false}
-              width={42}
+              width={40}
             />
             {[...recent, ...pending].filter((window) => window.start < window.end).map((window) => (
               <ReferenceArea
@@ -87,14 +89,16 @@ export function Oscilloscope() {
               />
             )}
             <ReferenceLine y={TRIP_LIMIT} stroke="var(--tone-danger)" strokeWidth={1.3} strokeDasharray="5 4" />
-            <Line type="stepAfter" dataKey="b1" name="I1" stroke="var(--chart-i1)" strokeWidth={2.1} dot={false} isAnimationActive={false} />
-            <Line type="stepAfter" dataKey="b2" name="I2" stroke="var(--chart-i2)" strokeWidth={2.1} dot={false} isAnimationActive={false} />
+            <Line type="stepAfter" dataKey="b1" name="I1" stroke="var(--chart-i1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line type="stepAfter" dataKey="b2" name="I2" stroke="var(--chart-i2)" strokeWidth={2} dot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
         {!hasSamples && (
           <p className="chart-empty">{active ? 'Waiting for samples…' : 'Connect Bluetooth or start Demo Mode'}</p>
         )}
       </div>
+
+      <div className="panel-foot">Last reported values held between updates</div>
     </section>
   );
 }
