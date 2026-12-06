@@ -2,7 +2,8 @@ import type { EventSource, EventType, GridEvent, GridTelemetry, SystemStatus } f
 
 const dataPattern = /^DATA,B1:(\d+(?:\.\d+)?),B2:(\d+(?:\.\d+)?),F1:([01]),F2:([01]),TIE:([01])$/;
 const eventPattern = /^(ALERT|WARNING|EVENT|STATUS|SYSTEM):\s*(.+)$/;
-const eventTypes: Record<EventSource, EventType> = {
+type IncomingEventSource = Exclude<EventSource, 'TX'>;
+const eventTypes: Record<IncomingEventSource, EventType> = {
   ALERT: 'alert',
   WARNING: 'warning',
   EVENT: 'reset',
@@ -39,7 +40,7 @@ export function parseGridLine(line: string, timestamp = Date.now()): GridMessage
 
   const event = eventPattern.exec(input);
   if (!event) return null;
-  const source = event[1] as EventSource;
+  const source = event[1] as IncomingEventSource;
   return { kind: 'event', data: { timestamp, text: input, source, type: eventTypes[source] } };
 }
 

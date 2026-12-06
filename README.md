@@ -17,7 +17,7 @@ Open the URL Vite prints, usually **http://localhost:5173/**. Install dependenci
 2. On Windows, find the outgoing HC-05 port under **Bluetooth and devices → Devices → More Bluetooth settings → COM Ports**. Close any terminal using that port.
 3. Move either potentiometer slightly after connecting. The dashboard keeps the last measured values between transmissions and shows packet age. The link uses 9600 baud, 8N1.
 
-The trip ring estimates the remaining confirmation time from the first over-limit packet. Only a received fault flag confirms that a breaker tripped. Invalid packets leave the last valid reading in place. The dashboard reads data and updates its display. Physical resets are handled by the demonstrator.
+The trip ring estimates the remaining confirmation time from the first over-limit packet. Only a received fault flag confirms that a breaker tripped. Invalid packets leave the last valid reading in place. **Remote Grid Reset** sends a single `R` byte over the connected HC-05. The Arduino accepts the reset only when both branch currents are below 3.00 A. Check **Events** for the transmit record and the Arduino's reply. The relay display follows the next telemetry frame.
 
 ## Rehearse and record
 

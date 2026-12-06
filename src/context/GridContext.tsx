@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { SerialService } from '../services/serialService.ts';
+import { sendSerialCommand, SerialService } from '../services/serialService.ts';
 import { startSimulator } from '../services/simulator.ts';
 import { createDemoController } from '../services/demoController.ts';
 import type { DemoController } from '../services/demoController.ts';
@@ -24,6 +24,8 @@ interface GridState extends DashboardState {
   now: number;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
+  resetGrid: () => Promise<void>;
+  sendRemoteCommand: (cmd: string) => Promise<boolean>;
   toggleDemo: () => Promise<void>;
   clearEvents: () => void;
   automatic: boolean;
@@ -60,6 +62,7 @@ export function GridProvider({ children }: { children: ReactNode }) {
   const serial = useRef<SerialService | null>(null);
   const model = useRef(view);
   const demo = useRef<DemoController | null>(null);
+  const autoDemo = useRef<ReturnType<typeof startSimulator> | null>(null);
   const capture = useRef<{ session: Recording; bytes: number } | null>(null);
   const playback = useRef<ReplayCursor | null>(null);
   const beforeReplay = useRef<DashboardState | null>(null);
@@ -277,6 +280,28 @@ export function GridProvider({ children }: { children: ReactNode }) {
     setPots(controller.levels());
   }, []);
 
+  const sendRemoteCommand = useCallback(async (cmd: string) => {
+    if (mode.current !== 'connected' || !serial.current) return false;
+    return sendSerialCommand(cmd);
+  }, []);
+
+  const resetGrid = useCallback(async () => {
+    if (mode.current === 'demo') {
+      if (autoDemo.current) autoDemo.current.reset();
+      else demoAction('reset');
+      return;
+    }
+    if (mode.current !== 'connected') return;
+    if (await sendRemoteCommand('R')) {
+      update(acceptMessage(model.current, {
+        kind: 'event',
+        data: { timestamp: Date.now(), source: 'TX', type: 'info', text: 'TX: Remote Reset Command [R] sent to microgrid' },
+      }));
+    } else {
+      ingestLine('WARNING: Remote Reset Command [R] could not be sent.');
+    }
+  }, [demoAction, ingestLine, sendRemoteCommand, update]);
+
   useEffect(() => {
     if (connection.kind !== 'demo') return;
     const emit = (line: string) => {
@@ -284,7 +309,14 @@ export function GridProvider({ children }: { children: ReactNode }) {
       ingestLine(line);
       if (demo.current) setPots(demo.current.levels());
     };
-    if (automatic) return startSimulator(emit, true);
+    if (automatic) {
+      const controller = startSimulator(emit, true);
+      autoDemo.current = controller;
+      return () => {
+        controller.stop();
+        autoDemo.current = null;
+      };
+    }
     const timer = window.setTimeout(() => {
       demo.current = createDemoController(emit);
       setPots(demo.current.levels());
@@ -336,11 +368,11 @@ export function GridProvider({ children }: { children: ReactNode }) {
 
   const now = replay ? replay.session.started + replay.elapsed : clock;
   const value = useMemo<GridState>(() => ({
-    ...view, connection, serialSupported, notice, now, connect, disconnect, toggleDemo,
+    ...view, connection, serialSupported, notice, now, connect, disconnect, resetGrid, sendRemoteCommand, toggleDemo,
     clearEvents, automatic, setAutomatic, pots, setPot, demoAction,
     recording, session, toggleRecording, replay, openReplay, seekReplay, togglePlayback, closeReplay,
   }), [
-    view, connection, serialSupported, notice, now, connect, disconnect, toggleDemo,
+    view, connection, serialSupported, notice, now, connect, disconnect, resetGrid, sendRemoteCommand, toggleDemo,
     clearEvents, automatic, pots, setPot, demoAction,
     recording, session, toggleRecording, replay, openReplay, seekReplay, togglePlayback, closeReplay,
   ]);

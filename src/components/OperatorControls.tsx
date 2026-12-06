@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { ChevronUp, Database, FileText, Info, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronUp, Database, FileText, Info, RotateCw, SlidersHorizontal, X } from 'lucide-react';
 import { useGrid } from '../context/GridContext.tsx';
+import { TRIP_LIMIT } from '../types/grid.ts';
 import { describeCircuit, lcdLines } from '../services/monitor.ts';
 import { downloadFile, readRecording, recordingCsv } from '../services/recording.ts';
 import { EventsPopover } from './EventTerminal.tsx';
@@ -320,12 +321,56 @@ function DemoControlsPopover({ id }: { id: string }) {
   );
 }
 
+function RemoteGridReset() {
+  const { connection, telemetry, resetGrid } = useGrid();
+  const [transmitting, setTransmitting] = useState(false);
+  const active = connection.kind === 'connected' || connection.kind === 'demo';
+  const tripped = Boolean(telemetry?.f1 || telemetry?.f2);
+  const overLimit = telemetry !== null && (telemetry.b1 >= TRIP_LIMIT || telemetry.b2 >= TRIP_LIMIT);
+  const ready = tripped && !overLimit;
+  const interlock = tripped && overLimit;
+  const color = ready ? 'ready' : interlock ? 'warning' : 'neutral';
+  const label = ready ? 'Execute Remote Reset (R)' : 'Remote Grid Reset';
+  const help = interlock ? 'Safety Interlock: Reduce current below 3.00 A to reset' : undefined;
+
+  const transmit = async () => {
+    if (!active || transmitting) return;
+    setTransmitting(true);
+    const feedback = new Promise<void>((resolve) => window.setTimeout(resolve, 500));
+    try {
+      await resetGrid();
+    } finally {
+      await feedback;
+      setTransmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`btn dock-btn remote-reset-${color}`}
+        disabled={!active || transmitting}
+        aria-busy={transmitting}
+        aria-describedby={help ? 'remote-reset-interlock' : undefined}
+        title={help}
+        onClick={() => void transmit()}
+      >
+        <RotateCw size={15} strokeWidth={1.7} aria-hidden="true" className={transmitting || (active && ready) ? 'remote-reset-spin' : undefined} />
+        <span>{transmitting ? 'Transmitting [R]…' : label}</span>
+      </button>
+      {help && <span id="remote-reset-interlock" hidden>{help}</span>}
+    </>
+  );
+}
+
 export function FooterControls({ onError }: { onError: (error: string | null) => void }) {
   const { connection, events, recording, replay } = useGrid();
   const hasSimOrReplay = connection.kind === 'demo' || Boolean(replay);
 
   return (
     <div className="dock-actions hide-in-presentation" aria-label="Panels and controls">
+      <RemoteGridReset />
       <button type="button" className="btn dock-btn" popoverTarget="events-popover">
         <FileText size={15} strokeWidth={1.5} />
         <span>Events</span>

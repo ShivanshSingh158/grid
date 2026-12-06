@@ -45,6 +45,46 @@ interface Session {
   onDisconnect: EventListener;
   onLost: () => void;
   closing?: Promise<void>;
+  write?: Promise<boolean>;
+}
+
+let activeSession: Session | undefined;
+
+export async function sendSerialCommand(command: string): Promise<boolean> {
+  if (command.length !== 1 || command.charCodeAt(0) > 0x7f) {
+    console.warn('Unsupported serial command.');
+    return false;
+  }
+
+  const session = activeSession;
+  const writable = session?.port.writable;
+  if (!session || !writable) {
+    console.warn('The serial port is not writable.');
+    return false;
+  }
+  if (session.write) return false;
+
+  const pending = writeCommand(writable, command);
+  session.write = pending;
+  try {
+    return await pending;
+  } finally {
+    session.write = undefined;
+  }
+}
+
+async function writeCommand(writable: WritableStream<Uint8Array>, command: string): Promise<boolean> {
+  let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
+  try {
+    writer = writable.getWriter();
+    await writer.write(new TextEncoder().encode(command));
+    return true;
+  } catch (error) {
+    console.warn('Serial command could not be written.', error);
+    return false;
+  } finally {
+    writer?.releaseLock();
+  }
 }
 
 export class SerialService {
@@ -86,6 +126,7 @@ export class SerialService {
       const session: Session = { port, abort, reader, pipe, onDisconnect, onLost, read: Promise.resolve() };
       this.session = session;
       serial.addEventListener('disconnect', onDisconnect);
+      activeSession = session;
 
       const lines = new LineAccumulator(onLine);
       session.read = this.readLines(reader, lines).catch(() => {});
@@ -122,12 +163,14 @@ export class SerialService {
   }
 
   private async closeSession(session: Session, lost: boolean) {
+    if (activeSession === session) activeSession = undefined;
     this.serial?.removeEventListener('disconnect', session.onDisconnect);
     session.abort.abort();
     await session.reader.cancel().catch(() => {});
     await session.read;
     session.reader.releaseLock();
     await session.pipe;
+    await session.write;
     await session.port.close().catch(() => {});
     if (this.session === session) this.session = undefined;
     if (lost) session.onLost();

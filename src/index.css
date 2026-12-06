@@ -740,6 +740,15 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 /* Floating Dock Buttons & Popovers */
 .dock-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .dock-btn { height: 30px; padding: 0 10px; font-size: 12px; font-weight: 600; }
+.btn.remote-reset-ready { background: #059669; border-color: #047857; color: #fff; }
+.btn.remote-reset-ready:hover:not(:disabled) { background: #10b981; }
+.btn.remote-reset-warning { background: #fef3c7; border-color: #d97706; color: #78350f; }
+.btn.remote-reset-warning:hover:not(:disabled) { background: #fde68a; }
+.btn.remote-reset-neutral { background: #1e293b; border-color: #475569; color: #cbd5e1; }
+.btn.remote-reset-neutral:hover:not(:disabled) { background: #334155; }
+.remote-reset-spin { animation: remote-reset-rotate 1s linear infinite; }
+@keyframes remote-reset-rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .remote-reset-spin { animation: none; } }
 .dock-btn-primary {
   background: var(--bg-subtle);
   border-color: var(--border-strong);
@@ -1581,6 +1590,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
   .session-stats-grid { grid-template-columns: repeat(2, 1fr); }
   .details-subgrid { grid-template-columns: 1fr; }
   .cockpit-footer { height: auto; flex-wrap: wrap; padding: 8px 12px; }
+  .dock-actions { max-width: 100%; flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {

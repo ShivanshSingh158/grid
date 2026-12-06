@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LineAccumulator, SerialService } from '../src/services/serialService.ts';
+import { LineAccumulator, sendSerialCommand, SerialService } from '../src/services/serialService.ts';
 import { startSimulator } from '../src/services/simulator.ts';
 import { eventsToCsv, parseGridLine } from '../src/services/telemetry.ts';
 
@@ -54,22 +54,33 @@ test('buffers unfinished lines and discards an oversized line through its newlin
   assert.deepEqual(lines, ['DATA,B1:1.80,B2:2.00', 'STATUS: Ready', 'SYSTEM: Ready']);
 });
 
-function mockSerial() {
+function mockSerial(write = () => {}) {
   let controller;
+  const bytes = [];
+  const writable = new WritableStream({
+    async write(chunk) {
+      bytes.push(...chunk);
+      await write();
+    },
+  });
   let closes = 0;
   const readable = new ReadableStream({ start: (stream) => { controller = stream; } });
   const port = {
     readable,
+    writable,
     open: async (options) => assert.deepEqual(options, { baudRate: 9600 }),
     getInfo: () => ({ bluetoothServiceClassId: '00001101-0000-1000-8000-00805f9b34fb' }),
     close: async () => {
       assert.equal(readable.locked, false);
+      assert.equal(writable.locked, false);
       closes++;
     },
   };
   const serial = Object.assign(new EventTarget(), { requestPort: async () => port });
   return {
     service: new SerialService(serial),
+    bytes,
+    writable,
     send: (bytes) => controller.enqueue(bytes),
     unplug: () => serial.dispatchEvent(Object.assign(new Event('disconnect'), { port })),
     closeCount: () => closes,
@@ -106,7 +117,7 @@ test('demo trips after a one-second overload and reaches both tie states, blacko
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const readings = [];
   const events = [];
-  const stop = startSimulator((line) => {
+  const simulator = startSimulator((line) => {
     const message = parseGridLine(line);
     assert.ok(message);
     (message.kind === 'telemetry' ? readings : events).push(message.data);
@@ -126,8 +137,73 @@ test('demo trips after a one-second overload and reaches both tie states, blacko
   assert.ok(readings.some(({ systemStatus, tie }) => systemStatus === 'TOTAL_BLACKOUT' && !tie));
   assert.ok(events.some(({ type }) => type === 'reset'));
   assert.ok(events.some(({ type }) => type === 'warning'));
-  stop();
+  simulator.stop();
   const count = readings.length + events.length;
   t.mock.timers.tick(60_000);
   assert.equal(readings.length + events.length, count);
+});
+
+test('writes exactly one R byte per reset and releases the writer between sends', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const mock = mockSerial();
+  await mock.service.connect(() => {}, () => {});
+  try {
+    assert.equal(await sendSerialCommand('R'), true);
+    assert.equal(mock.writable.locked, false);
+    assert.equal(await sendSerialCommand('RR'), false);
+    assert.equal(await sendSerialCommand('R'), true);
+    assert.deepEqual(mock.bytes, [0x52, 0x52]);
+    assert.equal(mock.writable.locked, false);
+  } finally {
+    await mock.service.disconnect();
+  }
+  assert.equal(await sendSerialCommand('R'), false);
+});
+
+test('concurrent reset and disconnect release the writer before closing the port', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const gate = Promise.withResolvers();
+  const mock = mockSerial(() => gate.promise);
+  await mock.service.connect(() => {}, () => {});
+  const sending = sendSerialCommand('R');
+  assert.equal(await sendSerialCommand('R'), false);
+  const closing = mock.service.disconnect();
+  assert.equal(await sendSerialCommand('R'), false);
+  assert.equal(mock.closeCount(), 0);
+  gate.resolve();
+  assert.equal(await sending, true);
+  await closing;
+  assert.deepEqual(mock.bytes, [0x52]);
+  assert.equal(mock.closeCount(), 1);
+  assert.equal(mock.writable.locked, false);
+});
+
+test('rejects a failed write without leaving the port locked', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const mock = mockSerial(() => { throw new Error('Serial stream lost'); });
+  await mock.service.connect(() => {}, () => {});
+  try {
+    assert.equal(await sendSerialCommand('R'), false);
+    assert.equal(mock.writable.locked, false);
+  } finally {
+    await mock.service.disconnect();
+  }
+});
+
+test('auto Demo honors the interlock and accepts a safe reset', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const lines = [];
+  const simulator = startSimulator((line) => lines.push(line), true);
+  t.mock.timers.tick(0);
+  for (let step = 0; step < 6; step++) t.mock.timers.tick(700);
+  t.mock.timers.tick(1000);
+  simulator.reset();
+  assert.match(lines.at(-1), /Reset Rejected/);
+  t.mock.timers.tick(1800);
+  t.mock.timers.tick(900);
+  simulator.reset();
+  assert.match(lines.at(-3), /Reset Executed/);
+  assert.match(lines.at(-2), /F1:0,F2:0,TIE:0/);
+  simulator.stop();
 });

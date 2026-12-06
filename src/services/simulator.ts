@@ -1,3 +1,7 @@
+import { TRIP_LIMIT } from '../types/grid.ts';
+import type { GridTelemetry } from '../types/grid.ts';
+import { parseGridLine } from './telemetry.ts';
+
 type Branch = 1 | 2;
 type SimulatorStep = { wait: number; lines: string[] };
 
@@ -44,11 +48,13 @@ function* scenario(branch: Branch): Generator<SimulatorStep> {
   yield { wait: 950, lines: [resetEvent, packet(safeB1, safeB2), normalStatus] };
 }
 
-function* simulation(ordered: boolean): Generator<SimulatorStep, never> {
-  yield {
-    wait: 700,
-    lines: ['SYSTEM: Self-Healing Microgrid Simulator Initialized', normalStatus, packet(1.8, 1.48)],
-  };
+function* simulation(ordered: boolean, initialize = true): Generator<SimulatorStep, never> {
+  if (initialize) {
+    yield {
+      wait: 700,
+      lines: ['SYSTEM: Self-Healing Microgrid Simulator Initialized', normalStatus, packet(1.8, 1.48)],
+    };
+  }
   for (;;) {
     const first = ordered || Math.random() < 0.5 ? 1 : 2;
     yield* scenario(first);
@@ -57,15 +63,37 @@ function* simulation(ordered: boolean): Generator<SimulatorStep, never> {
 }
 
 export function startSimulator(onLine: (line: string) => void, ordered = false) {
-  const steps = simulation(ordered);
+  let steps = simulation(ordered);
+  let reading: GridTelemetry | null = null;
+  const emit = (line: string) => {
+    const message = parseGridLine(line);
+    if (message?.kind === 'telemetry') reading = message.data;
+    onLine(line);
+  };
   let timer: ReturnType<typeof setTimeout>;
 
   const next = () => {
     const { value } = steps.next();
-    value.lines.forEach(onLine);
+    value.lines.forEach(emit);
     timer = setTimeout(next, value.wait);
   };
 
   timer = setTimeout(next, 0);
-  return () => clearTimeout(timer);
+  return {
+    stop: () => clearTimeout(timer),
+    reset() {
+      if (!reading) return;
+      const { b1, b2 } = reading;
+      if (b1 >= TRIP_LIMIT || b2 >= TRIP_LIMIT) {
+        emit(resetRejected);
+        return;
+      }
+      clearTimeout(timer);
+      emit(resetEvent);
+      emit(packet(b1, b2));
+      emit(normalStatus);
+      steps = simulation(ordered, false);
+      timer = setTimeout(next, 950);
+    },
+  };
 }
