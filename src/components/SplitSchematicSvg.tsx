@@ -216,19 +216,8 @@ export function SplitSchematicSvg({
       <path d="M308 582l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
       <text className="sch-sub" x="302" y="589" textAnchor="end" style={{ fontSize: '9.5px' }}>N/C (No ext switch)</text>
 
-      <line x1="546" y1="554" x2="568" y2="554" stroke="var(--net-off)" strokeWidth="1.6" strokeDasharray="3 3" />
-      <path d="M571 550l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
-      <text className="sch-sub" x="582" y="557" style={{ fontSize: '9.5px' }}>N/C (Dummy RX)</text>
-
-      {/* Relay Nested Control Bus (Zero Crossings Across Divider) */}
-      <Wire d="M546 414H564V176H496V164" tone={!hasTelemetry ? 'off' : k1Closed ? '5v' : 'fault'} net="d4" highlighted={activeNet === 'd4'} />
-      <Wire d="M546 440H578V324H820V280" tone={!hasTelemetry ? 'off' : k3Closed ? 'backup' : 'signal'} net="d6" highlighted={activeNet === 'd6'} />
-      <Wire d="M546 466H592V338H954V164" tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} net="d5" highlighted={activeNet === 'd5'} />
-
-      {/* I2C LCD Lines */}
-      <Wire d="M546 492H640 M546 518H640" tone={sigTone} net="i2c" highlighted={activeNet === 'i2c'} />
-
-      {/* Direct UART TX (Arduino D11 -> HC-05 RXD) */}
+      {/* 2-Way UART: Arduino D10 RX <- HC-05 TXD & Arduino D11 TX -> HC-05 RXD */}
+      <Wire d="M546 554H854V486H916" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
       <Wire d="M546 584H868V504H916" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
 
       {/* ================= 5. TOP ZONE COMPONENTS (BT1, SW1, U1, K1, K3, K2, LP1, LP2) ================= */}
@@ -468,7 +457,7 @@ export function SplitSchematicSvg({
         <text className="sch-pin-label" x="537" y="470" textAnchor="end">D5 (K2)</text>
         <text className="sch-pin-label" x="537" y="496" textAnchor="end">A4 SDA</text>
         <text className="sch-pin-label" x="537" y="522" textAnchor="end">A5 SCL</text>
-        <text className="sch-pin-label" x="537" y="558" textAnchor="end">D10 (RX)</text>
+        <text className="sch-pin-label" x="537" y="558" textAnchor="end">D10 RX</text>
         <text className="sch-pin-label" x="537" y="588" textAnchor="end">D11 TX</text>
       </g>
 
@@ -528,11 +517,11 @@ export function SplitSchematicSvg({
         <text className="sch-pin-label" x="1010" y="544" textAnchor="middle" style={{ fontSize: '9px' }}>GND</text>
 
         <text className="sch-title" x="976" y="500">UART · 9600</text>
-        <text className="sch-sub" x="976" y="516">Direct D11 TX</text>
+        <text className="sch-sub" x="976" y="516">D11 TX / D10 RX</text>
         <path d="M1076 474h14v7h-10v7h10v7h-10v7h14" fill="none" stroke={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} strokeWidth="1.7" />
       </g>
 
-      {[468, 486, 523].map((py) => (
+      {[468, 523].map((py) => (
         <g key={py}>
           <line x1="905" y1={py} x2="916" y2={py} stroke="var(--net-off)" strokeWidth="1.3" />
           <path d={`M896 ${py - 4}l6 8m0-8l-6 8`} stroke="var(--net-fault)" strokeWidth="1.4" />
@@ -604,11 +593,15 @@ export function SplitSchematicSvg({
         liveText="Unwired on hardware board." plain="Optional INPUT_PULLUP reset pin in firmware; use U2.RST button instead." onInspect={inspect} onLeave={scheduleLeave} />
       <Terminal id="U2.D10" x={546} y={554} netName="Unused D10" voltage="N/C" tone="off" netGroup="uart"
         liveText="Dummy SoftwareSerial RX (not wired)." plain="Reserved as SoftwareSerial RX in sketch_dec3a.ino; no wire fitted." onInspect={inspect} onLeave={scheduleLeave} />
+      <Terminal id="U2.D10" x={546} y={554} netName="Arduino RX (D10)" voltage="3.3 V logic" tone={sigTone} netGroup="uart"
+        liveText="Receiving remote reset/trip commands." plain="SoftwareSerial RX wired to HC-05 TXD." onInspect={inspect} onLeave={scheduleLeave} />
       <Terminal id="U2.D11" x={546} y={584} netName="Arduino TX (D11)" voltage="5 V logic" tone={sigTone} netGroup="uart"
         liveText="Streaming 9600-baud telemetry." plain="Direct serial TX wire from D11 to HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />
 
       <Terminal id="HC-05.VCC" x={968} y={434} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v"
         liveText="5 V HC-05 power." plain="Supplies 5 V to the Bluetooth module." onInspect={inspect} onLeave={scheduleLeave} />
+      <Terminal id="HC-05.TXD" x={916} y={486} netName="BT TXD -> D10" voltage="3.3 V logic" tone={sigTone} netGroup="uart"
+        liveText="Forwarding remote commands to D10." plain="Connected directly to Arduino pin D10 RX." onInspect={inspect} onLeave={scheduleLeave} />
       <Terminal id="HC-05.RXD" x={916} y={504} netName="D11 Serial" voltage="5 V logic" tone={sigTone} netGroup="uart"
         liveText="Receiving Arduino D11 TX." plain="Connected directly to Arduino pin D11." onInspect={inspect} onLeave={scheduleLeave} />
     </svg>

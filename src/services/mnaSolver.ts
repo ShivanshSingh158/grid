@@ -10,6 +10,7 @@ export type ProbeNodeKey =
   | 'U2.D4'
   | 'U2.D6'
   | 'U2.D5'
+  | 'U2.D10'
   | 'U2.D11'
   | 'LCD1.SDA'
   | 'LCD1.SCL'
@@ -235,6 +236,7 @@ export function solveMicrogridPhysics(telemetry: GridTelemetry | null): SolvedCi
     'U2.D4': !powered ? 0 : k1Closed ? 0.05 : rail5vV,
     'U2.D6': !powered ? 0 : k3Closed ? 0.05 : rail5vV,
     'U2.D5': !powered ? 0 : k2Closed ? 0.05 : rail5vV,
+    'U2.D10': powered ? 3.3 : 0,
     'U2.D11': v[N_TX],
     'LCD1.SDA': powered ? rail5vV : 0,
     'LCD1.SCL': powered ? rail5vV : 0,
@@ -292,7 +294,9 @@ export function resolveProbeVoltage(physics: SolvedCircuitPhysics, id: string): 
     case 'K3':
       return { key: 'node1', voltage: Math.max(physics.node1V, physics.node2V) };
     case 'HC-05':
-      return { key: 'U2.D11', voltage: physics.nodes['U2.D11'] };
+      return id === 'HC-05.TXD'
+        ? { key: 'U2.D10', voltage: physics.nodes['U2.D10'] }
+        : { key: 'U2.D11', voltage: physics.nodes['U2.D11'] };
     case 'LCD1':
       return { key: 'U1.OUT+', voltage: physics.rail5vV };
     default:

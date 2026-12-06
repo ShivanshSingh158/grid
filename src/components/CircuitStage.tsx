@@ -82,7 +82,7 @@ function getCutoutMeta(id: string): CutoutMeta {
       return {
         src: './cutouts/u2.jpg',
         caption: 'Arduino Uno R3 Controller (ATmega328P)',
-        why: 'Runs the protection firmware loop every 150 ms: samples A0/A1, enforces the 1.0 s inverse-time fault confirmation delay (> 3.00 A), drives active-LOW relays D4–D6, updates LCD1, and streams CSV packets via D11 TX.',
+        why: 'Runs the protection firmware loop every 150 ms: samples A0/A1, enforces the 1.0 s inverse-time fault confirmation delay (> 3.00 A), drives active-LOW relays D4–D6, updates LCD1, and runs 2-way Bluetooth via D11 TX / D10 RX.',
       };
     case 'K1':
       return {
@@ -118,7 +118,7 @@ function getCutoutMeta(id: string): CutoutMeta {
       return {
         src: './cutouts/hc05.jpg',
         caption: 'HC-05 Bluetooth SPP Module',
-        why: 'Streams live Arduino telemetry wirelessly at 9600 baud directly from Arduino pin D11 TX into HC-05 RXD (powered from the 5 V buck converter).',
+        why: 'Provides 2-way 9600-baud wireless Bluetooth telemetry and remote command control: Arduino D11 TX -> HC-05 RXD (packets out) and HC-05 TXD -> Arduino D10 RX (remote Reset R, Trip 1/2, Tie T).',
       };
     default:
       return {
@@ -772,16 +772,8 @@ export const CircuitStage = memo(function CircuitStage({
           <path d="M394 490l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
           <text className="sch-sub" x="389" y="497" textAnchor="end" style={{ fontSize: '9.5px' }}>N/C (No ext switch)</text>
 
-          <line x1="624" y1="450" x2="642" y2="450" stroke="var(--net-off)" strokeWidth="1.6" strokeDasharray="3 3" />
-          <path d="M645 446l7 8m0-8l-7 8" stroke="var(--net-fault)" strokeWidth="1.5" />
-          <text className="sch-sub" x="656" y="453" style={{ fontSize: '9.5px' }}>N/C (Dummy RX)</text>
-
-          {/* Relay Control Signals */}
-          <Wire d="M624 186H720" tone={!hasTelemetry ? 'off' : k1Closed ? '5v' : 'fault'} net="d4" highlighted={activeNet === 'd4'} />
-          <Wire d="M624 296H720" tone={!hasTelemetry ? 'off' : k3Closed ? 'backup' : 'signal'} net="d6" highlighted={activeNet === 'd6'} />
-          <Wire d="M624 406H720" tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} net="d5" highlighted={activeNet === 'd5'} />
-
-          {/* Direct UART TX (Arduino D11 -> HC-05 RXD) */}
+          {/* 2-Way UART: Arduino D10 RX <- HC-05 TXD & Arduino D11 TX -> HC-05 RXD */}
+          <Wire d="M624 450H704V563H842" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
           <Wire d="M624 490H720V548H842" tone={sigTone} net="uart" highlighted={activeNet === 'uart'} />
 
           {/* ================= 4. LOAD & BACKUP TIE PATHS ================= */}
@@ -1006,7 +998,7 @@ export const CircuitStage = memo(function CircuitStage({
             <text className="sch-pin-label" x="610" y="190" textAnchor="end">D4 (K1)</text>
             <text className="sch-pin-label" x="610" y="300" textAnchor="end">D6 (K3)</text>
             <text className="sch-pin-label" x="610" y="410" textAnchor="end">D5 (K2)</text>
-            <text className="sch-pin-label" x="610" y="454" textAnchor="end">D10 (RX)</text>
+            <text className="sch-pin-label" x="610" y="454" textAnchor="end">D10 RX</text>
             <text className="sch-pin-label" x="610" y="494" textAnchor="end">D11 TX</text>
           </g>
 
@@ -1184,13 +1176,13 @@ export const CircuitStage = memo(function CircuitStage({
             <text className="sch-pin-label" x="850" y="580" style={{ fontSize: '9px' }}>STATE</text>
 
             <text className="sch-title" x="898" y="542">9600 baud</text>
-            <text className="sch-sub" x="898" y="558">Direct D11 TX</text>
+            <text className="sch-sub" x="898" y="558">D11 TX / D10 RX</text>
             <text className="sch-pin-label" x="932" y="578" textAnchor="middle" style={{ fontSize: '9px' }}>GND</text>
             <path d="M986 520h14v7h-10v7h10v7h-10v7h14" fill="none" stroke={hasTelemetry ? 'var(--net-signal)' : 'var(--net-off)'} strokeWidth="1.7" />
           </g>
 
-          {/* Unused HC-05 Pins (EN, TXD, STATE) */}
-          {[517, 563, 577].map((py) => (
+          {/* Unused HC-05 Pins (EN, STATE) */}
+          {[517, 577].map((py) => (
             <g key={py}>
               <line x1="831" y1={py} x2="842" y2={py} stroke="var(--net-off)" strokeWidth="1.3" />
               <path d={`M822 ${py - 4}l6 8m0-8l-6 8`} stroke="var(--net-fault)" strokeWidth="1.4" />
@@ -1253,7 +1245,7 @@ export const CircuitStage = memo(function CircuitStage({
             liveText={k3Closed === undefined ? 'Standby.' : k3Closed ? 'LOW — K3 backup tie closed!' : 'HIGH — K3 open.'} plain="Active-LOW pin driving K3 tie." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.D5" x={624} y={406} netName="K2 Control" voltage={k2Closed ? '0 V (LOW)' : '5 V (HIGH)'} tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} netGroup="d5"
             liveText={k2Closed === undefined ? 'Standby.' : k2Closed ? 'LOW — K2 closed.' : 'HIGH — K2 tripped open.'} plain="Active-LOW pin driving K2." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="U2.D10" x={624} y={450} netName="Unused Pin D10" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="SoftwareSerial dummy RX — not wired." plain="Defined as BT_RX_DUMMY in sketch_dec3a.ino; HC-05 TXD is left disconnected." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="U2.D10" x={624} y={450} netName="Serial RX (D10)" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Listening for remote R/1/2/T commands." plain="SoftwareSerial RX wired to HC-05 TXD for remote dashboard reset and control." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="U2.D11" x={624} y={490} netName="Serial TX (D11)" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="9600 baud TX." plain="Direct serial TX wire from Arduino D11 to HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />
 
           <Terminal id="K1.VCC" x={720} y={168} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V coil supply." plain="Powers K1 coil." onInspect={inspect} onLeave={scheduleLeave} />
@@ -1295,7 +1287,7 @@ export const CircuitStage = memo(function CircuitStage({
           <Terminal id="HC-05.EN" x={842} y={517} netName="Unused EN" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected." plain="HC-05 AT command enable pin is unused in normal run mode." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="HC-05.VCC" x={842} y={533} netName="+5V" voltage="5.0 V" tone={v5Tone} netGroup="5v" liveText="5 V power." plain="Powers HC-05 from U1 5 V rail." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="HC-05.RXD" x={842} y={548} netName="D11 Serial" voltage="5 V logic" tone={sigTone} netGroup="uart" liveText="Receiving Arduino D11 TX." plain="Wired directly to Arduino pin D11." onInspect={inspect} onLeave={scheduleLeave} />
-          <Terminal id="HC-05.TXD" x={842} y={563} netName="Unwired TXD" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected (one-way telemetry)." plain="HC-05 transmit pin is unused in this hardware build." onInspect={inspect} onLeave={scheduleLeave} />
+          <Terminal id="HC-05.TXD" x={842} y={563} netName="BT TXD -> D10" voltage="3.3 V logic" tone={sigTone} netGroup="uart" liveText="Forwarding remote reset/trip commands to D10." plain="HC-05 transmit pin wired to Arduino pin D10 RX." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="HC-05.STATE" x={842} y={577} netName="Unused STATE" voltage="Floating (N/C)" tone="off" netGroup="uart" liveText="Not connected." plain="HC-05 link state pin is unused on this board." onInspect={inspect} onLeave={scheduleLeave} />
           <Terminal id="HC-05.GND" x={932} y={584} netName="0 V Common Ground" voltage="0 V" tone="gnd" netGroup="gnd" liveText="0 V return." plain="HC-05 ground tied to common GND return." onInspect={inspect} onLeave={scheduleLeave} />
         </svg>

@@ -246,11 +246,13 @@ export function WorkbenchSchematicSvg({
       <path d={`M${pinD2 - 3.5} 204l7 7m0-7l-7 7`} stroke="var(--net-fault)" strokeWidth="1.4" />
       <text className="sch-sub" x={pinD2 + 6} y="210" style={{ fontSize: '9px' }}>D2 N/C</text>
 
-      <line x1={pinD10} y1={pTopY} x2={pinD10} y2="210" stroke="var(--net-off)" strokeWidth="1.4" strokeDasharray="2 2" />
-      <path d={`M${pinD10 - 3.5} 204l7 7m0-7l-7 7`} stroke="var(--net-fault)" strokeWidth="1.4" />
-      <text className="sch-sub" x={pinD10 - 6} y="210" textAnchor="end" style={{ fontSize: '9px' }}>D10 N/C</text>
-
-      {/* Direct UART D11 TX routed cleanly left outside Uno x=414 down to HC-05 RXD */}
+      {/* 2-Way UART: D10 RX <- HC-05 TXD & D11 TX -> HC-05 RXD */}
+      <Wire
+        d={`M${pinD10} ${pTopY}V204H406V528H792`}
+        tone={sigTone}
+        net="uart"
+        highlighted={activeNet === 'uart'}
+      />
       <Wire
         d={`M${pinD11} ${pTopY}V214H414V514H792`}
         tone={sigTone}
@@ -537,6 +539,7 @@ export function WorkbenchSchematicSvg({
         <circle cx="832" cy="492" r="3.6" fill={hasTelemetry ? '#22d3ee' : '#1e293b'} />
         <text x="806" y="489" fill="#f0fdf4" fontSize="8" fontWeight="700" fontFamily="var(--mono)">VCC</text>
         <text x="806" y="518" fill="#f0fdf4" fontSize="8" fontWeight="700" fontFamily="var(--mono)">RXD</text>
+        <text x="806" y="534" fill="#f0fdf4" fontSize="8" fontWeight="700" fontFamily="var(--mono)">TXD</text>
         <text x="806" y="566" fill="#f0fdf4" fontSize="8" fontWeight="700" fontFamily="var(--mono)">GND</text>
         <text x="889" y="594" textAnchor="middle" className="sch-pin-label">
           HC-05 Bluetooth SPP · {connection.kind === 'connected' ? 'LIVE COM' : connection.kind === 'demo' ? 'DEMO' : '9600 baud'}
@@ -563,6 +566,9 @@ export function WorkbenchSchematicSvg({
       <Terminal id="U2.D5" x={pinD5} y={pTopY} netName="D5 (K2)" voltage={`${physics.nodes['U2.D5'].toFixed(2)} V`} tone={!hasTelemetry ? 'off' : k2Closed ? '5v' : 'fault'} netGroup="d5"
         liveText={`MNA Pin: ${physics.nodes['U2.D5'].toFixed(2)} V (${k2Closed ? 'LOW ON' : 'HIGH OFF'}).`}
         plain="Active-LOW trigger wired from Arduino pin 5 to K2." onInspect={inspect} onLeave={scheduleLeave} />
+      <Terminal id="U2.D10" x={pinD10} y={pTopY} netName="D10 RX" voltage={`${physics.nodes['U2.D10'].toFixed(2)} V`} tone={sigTone} netGroup="uart"
+        liveText={`MNA Pin: ${physics.nodes['U2.D10'].toFixed(2)} V remote RX.`}
+        plain="SoftwareSerial RX pin wired from HC-05 TXD for remote commands." onInspect={inspect} onLeave={scheduleLeave} />
       <Terminal id="U2.D11" x={pinD11} y={pTopY} netName="D11 TX" voltage={`${physics.nodes['U2.D11'].toFixed(2)} V`} tone={sigTone} netGroup="uart"
         liveText={`MNA Pin: ${physics.nodes['U2.D11'].toFixed(2)} V direct UART TX.`}
         plain="Direct 9600-baud serial output pin wired to HC-05 RXD." onInspect={inspect} onLeave={scheduleLeave} />

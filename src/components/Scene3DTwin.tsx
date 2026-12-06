@@ -272,7 +272,7 @@ function createUnoPcbTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#e0f2fe';
   const topPins = ['13', '12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'TX', 'RX'];
   topPins.forEach((p, i) => {
-    ctx.fillStyle = p === '11' || p === '6' || p === '5' || p === '4' ? '#fef08a' : '#e0f2fe';
+    ctx.fillStyle = p === '11' || p === '10' || p === '6' || p === '5' || p === '4' ? '#fef08a' : '#e0f2fe';
     ctx.fillText(p, 162 + i * 24, 48);
   });
   const botPins = ['5V', 'GND', 'VIN', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'];
@@ -1380,7 +1380,7 @@ function WorkbenchContents({
         </group>
       ))}
 
-      {/* ================= 8. HC-05 Bluetooth SPP Module (Direct D11 -> RXD, 5 V / GND -> Buck) ================= */}
+      {/* ================= 8. HC-05 Bluetooth SPP Module (2-Way: D11 TX -> RXD, TXD -> D10 RX, 5 V / GND -> Buck) ================= */}
       <group
         position={[HC05_X, 0, HC05_Z]}
         onPointerOver={(e) => { e.stopPropagation(); hcHandlers.onHover(); }}
@@ -1706,13 +1706,21 @@ function WorkbenchContents({
         current={0.5}
         highlighted={activeData?.net === 'd6'}
       />
-      {/* Arduino D11 TX -> Direct wire along x=-0.32 -> HC-05 RXD (+0.13) pin */}
+      {/* 2-Way UART: Arduino D11 TX -> HC-05 RXD (+0.13) & HC-05 TXD (+0.05) -> Arduino D10 RX */}
       <JumperWire3D
         points={[[U2_X - 0.14, 0.14, U2_Z - 0.43], [U2_X - 0.14, 0.1, -1.96], [-0.32, 0.1, -1.96], [-0.32, 0.1, HC05_Z + 0.13], [HC05_X - 0.4, 0.055, HC05_Z + 0.13]]}
         color="#38bdf8"
         flow={hasTelemetry}
         energized={hasTelemetry}
         current={0.8}
+        highlighted={activeData?.net === 'uart'}
+      />
+      <JumperWire3D
+        points={[[HC05_X - 0.4, 0.055, HC05_Z + 0.05], [-0.22, 0.095, HC05_Z + 0.05], [-0.22, 0.095, -2.06], [U2_X - 0.06, 0.095, -2.06], [U2_X - 0.06, 0.14, U2_Z - 0.43]]}
+        color="#818cf8"
+        flow={false}
+        energized={hasTelemetry}
+        current={0.6}
         highlighted={activeData?.net === 'uart'}
       />
 

@@ -23,6 +23,7 @@ test('mna solver: standby leaves switched rails and UART de-energized while BT1 
   assert.ok(Math.abs(res.batteryPackV - 11.1) < 0.01);
   assert.ok(res.busVbV < 0.01, `busVbV=${res.busVbV}`);
   assert.equal(res.rail5vV, 0);
+  assert.equal(res.nodes['U2.D10'], 0);
   assert.equal(res.nodes['U2.D11'], 0);
   assert.equal(res.coilCurrentMa, 0);
   assert.equal(res.tieDirection, 'none');
@@ -33,6 +34,7 @@ test('mna solver: normal energized grid computes battery sag, 5V rail, D11 UART,
   assert.ok(res.batteryPackV < 11.1 && res.batteryPackV > 10.8, `battery=${res.batteryPackV}`);
   assert.ok(res.batterySagMv > 20);
   assert.ok(Math.abs(res.rail5vV - 5.0) < 0.08, `5V=${res.rail5vV}`);
+  assert.ok(res.nodes['U2.D10'] > 3.1 && res.nodes['U2.D10'] < 3.5, `D10=${res.nodes['U2.D10']}`);
   assert.ok(res.nodes['U2.D11'] > 4.8 && res.nodes['U2.D11'] <= 5.0, `D11=${res.nodes['U2.D11']}`);
   assert.ok(res.node1V > 10.7 && res.node2V > 10.7);
   assert.ok(res.coilCurrentMa > 130 && res.coilCurrentMa < 155, `coil=${res.coilCurrentMa}`);
@@ -59,4 +61,5 @@ test('mna solver: resolveProbeVoltage resolves ground and branch nodes accuratel
   assert.equal(resolveProbeVoltage(res, 'HC-05.GND').voltage, 0);
   assert.ok(resolveProbeVoltage(res, 'LP1').voltage > 10.5);
   assert.ok(Math.abs(resolveProbeVoltage(res, 'HC-05').voltage - res.nodes['U2.D11']) < 0.01);
+  assert.ok(Math.abs(resolveProbeVoltage(res, 'HC-05.TXD').voltage - res.nodes['U2.D10']) < 0.01);
 });
